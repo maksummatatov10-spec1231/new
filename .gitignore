@@ -17,3 +17,6 @@ node_modules/
 /examples/rattle-iphone/model
 /examples/rattle-iphone/deck
 /examples/rattle-slides/deck
+
+# Картинки из поиска (референсы), не коммитим
+/image-search/
