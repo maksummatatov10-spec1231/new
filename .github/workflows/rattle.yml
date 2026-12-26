@@ -37,6 +37,10 @@ on:
         description: "Опубликовать собранный бинарь как GitHub Release"
         type: boolean
         default: false
+      publish_branch:
+        description: "Скопировать собранный тарбол в ветку rattle-binaries (доступна даже из сред, где скачивание артефактов заблокировано)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -51,6 +55,7 @@ env:
   RATTLE_MODE: ${{ github.event.inputs.mode || 'probe' }}
   ANTT_TOOLCHAIN: nightly-2026-08-15
   CARGO_TERM_COLOR: always
+  BINARIES_BRANCH: rattle-binaries
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -206,6 +211,42 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Скопировать тарбол в ветку ${{ env.BINARIES_BRANCH }}
+        if: ${{ github.event.inputs.publish_branch == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="${BINARIES_BRANCH}"
+          tmp="$(mktemp -d)"
+          git clone --depth=1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$tmp/repo"
+          cd "$tmp/repo"
+          git checkout -q --orphan "$branch" 2>/dev/null || git checkout -q -B "$branch"
+          git rm -rqf . >/dev/null 2>&1 || true
+          rm -rf artifacts && mkdir -p artifacts
+          cp "$GITHUB_WORKSPACE"/out/*.tar.gz artifacts/
+          ( cd artifacts && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS )
+          cat > artifacts/README.md <<EOF
+          # Собранные бинари Rattle
+
+          Ветка заполняется CI (\`.github/workflows/rattle.yml\`) и не содержит исходников.
+
+          База: ${RATTLE_REPO}@${RATTLE_SHA} (Apache-2.0, research preview, без аудита).
+          Собрано: $(date -u +%FT%TZ) на раннере ${RUNNER_NAME}.
+
+          Скачать без GitHub CLI (работает в сетях, где заблокированы артефакты и releases):
+
+          \`\`\`sh
+          curl -L "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/refs/heads/${branch}" \
+            | tar xz --strip-components=2 -C . '*artifacts/*.tar.gz'
+          tar xzf ./*.tar.gz
+          \`\`\`
+          EOF
+          git add -A
+          git -c user.name="rattle-ci" -c user.email="rattle-ci@users.noreply.github.com" \
+              commit -q -m "binaries: ${RATTLE_REPO}@${RATTLE_SHA:0:10} ($(date -u +%FT%TZ))"
+          git push -f origin "$branch"
+
   # ---------------------------------------------------------------------------
   # 3. Bootstrap компилятора rattle. Тяжёлый шаг: 4–6 часов, 32 GiB RAM, 10 GB.
   # ---------------------------------------------------------------------------
@@ -318,6 +359,42 @@ jobs:
           path: out/rattle-*.tar.gz
           retention-days: 90
           if-no-files-found: error
+
+      - name: Скопировать тарбол в ветку ${{ env.BINARIES_BRANCH }}
+        if: ${{ github.event.inputs.publish_branch == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="${BINARIES_BRANCH}"
+          tmp="$(mktemp -d)"
+          git clone --depth=1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$tmp/repo"
+          cd "$tmp/repo"
+          git checkout -q --orphan "$branch" 2>/dev/null || git checkout -q -B "$branch"
+          git rm -rqf . >/dev/null 2>&1 || true
+          rm -rf artifacts && mkdir -p artifacts
+          cp "$GITHUB_WORKSPACE"/out/*.tar.gz artifacts/
+          ( cd artifacts && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS )
+          cat > artifacts/README.md <<EOF
+          # Собранные бинари Rattle
+
+          Ветка заполняется CI (\`.github/workflows/rattle.yml\`) и не содержит исходников.
+
+          База: ${RATTLE_REPO}@${RATTLE_SHA} (Apache-2.0, research preview, без аудита).
+          Собрано: $(date -u +%FT%TZ) на раннере ${RUNNER_NAME}.
+
+          Скачать без GitHub CLI (работает в сетях, где заблокированы артефакты и releases):
+
+          \`\`\`sh
+          curl -L "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/refs/heads/${branch}" \
+            | tar xz --strip-components=2 -C . '*artifacts/*.tar.gz'
+          tar xzf ./*.tar.gz
+          \`\`\`
+          EOF
+          git add -A
+          git -c user.name="rattle-ci" -c user.email="rattle-ci@users.noreply.github.com" \
+              commit -q -m "binaries: ${RATTLE_REPO}@${RATTLE_SHA:0:10} ($(date -u +%FT%TZ))"
+          git push -f origin "$branch"
 
       - name: GitHub Release (опционально)
         if: ${{ github.event.inputs.make_release == 'true' }}
