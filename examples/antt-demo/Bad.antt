@@ -1,0 +1,6 @@
+from std.Path use ◌≡◌, refl
+from std.Nat use ℕ, zero, suc
+
+-- утверждение заведомо ложное: ноль не равен единице
+bad : zero ≡ suc zero
+bad = refl
