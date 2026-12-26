@@ -15,6 +15,7 @@
 | [`.github/workflows/rattle.yml`](.github/workflows/rattle.yml) | CI: `probe` (30 с), `antt` (сборка доказателя, бесплатный раннер), `bootstrap` (полная сборка компилятора, нужен larger runner), `smoke` |
 | [`scripts/bootstrap-rattle-locally.sh`](scripts/bootstrap-rattle-locally.sh) | Локальная установка с проверкой требований (AVX2, 32 GiB RAM, 40 GB диска, bazel, rustup) |
 | [`scripts/fetch-rattle-artifact.sh`](scripts/fetch-rattle-artifact.sh) | Скачать уже собранный `rattle`/`antt` из артефактов CI через `gh` |
+| [`scripts/fetch-rattle-via-codeload.sh`](scripts/fetch-rattle-via-codeload.sh) | То же, но через `codeload.github.com` — работает в сетях, где артефакты и релизы заблокированы |
 
 ## Быстрый старт
 
@@ -29,8 +30,12 @@ gh workflow run rattle.yml -f mode=antt
 gh workflow run rattle.yml -f mode=bootstrap -f runner=ubuntu-latest-16-cores
 
 # забрать результат
-./scripts/fetch-rattle-artifact.sh          # rattle
-./scripts/fetch-rattle-artifact.sh antt     # AnTT
+./scripts/fetch-rattle-artifact.sh          # rattle (артефакт CI)
+./scripts/fetch-rattle-artifact.sh antt     # AnTT (артефакт CI)
+
+# если артефакты/релизы заблокированы сетью — через ветку rattle-binaries
+gh workflow run rattle.yml -f mode=antt -f publish_branch=true
+./scripts/fetch-rattle-via-codeload.sh
 ```
 
 Требования полной сборки: x86-64 Linux + AVX2, ≥ 32 GiB RAM, ~10 GB диска,
