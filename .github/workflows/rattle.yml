@@ -64,7 +64,7 @@ jobs:
     outputs:
       sha: ${{ steps.src.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Отчёт о раннере
         run: |
@@ -121,7 +121,7 @@ jobs:
           (cd src/rattle && git log -1 --format='{"sha":"%H","date":"%ad","subject":"%s"}' --date=iso) > out/source.json
           cat out/source.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: rattle-probe
           path: out/source.json
@@ -138,7 +138,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Зависимости сборки
         run: |
@@ -199,7 +199,7 @@ jobs:
           (cd out && tar czf "$(basename "$stage").tar.gz" "$(basename "$stage")" && sha256sum *.tar.gz)
           du -sh out/*
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: antt-toolchain
           path: out/antt-*.tar.gz
@@ -216,7 +216,7 @@ jobs:
     runs-on: ${{ github.event.inputs.runner || 'ubuntu-latest-16-cores' }}
     timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Проверка требований раннера
         run: |
@@ -312,7 +312,7 @@ jobs:
           (cd out && tar czf "$(basename "$stage").tar.gz" "$(basename "$stage")" && sha256sum *.tar.gz)
           du -sh out/*
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: rattle-compiler
           path: out/rattle-*.tar.gz
@@ -341,7 +341,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           name: rattle-compiler
           path: out
