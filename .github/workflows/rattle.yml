@@ -166,32 +166,45 @@ jobs:
 
       - name: cargo build --release (static musl, иначе glibc)
         run: |
-          set -euo pipefail
+          set -uo pipefail
           . "$HOME/.cargo/env"
           cd src/rattle/antt
-          log=../../out/build.log
+          log="$GITHUB_WORKSPACE/out/build.log"
+          mkdir -p "$(dirname "$log")" && : > "$log"
           start=$(date +%s)
           export CC_x86_64_unknown_linux_musl=musl-gcc
           export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
-          if cargo build --release --target x86_64-unknown-linux-musl -p antt -p antt-core 2>&1 | tee "$log"; then
+
+          echo "=== attempt 1: static musl ===" | tee -a "$log"
+          cargo build --release --target x86_64-unknown-linux-musl -p antt -p antt-core 2>&1 | tee -a "$log"
+          rc=${PIPESTATUS[0]}
+
+          if [ "$rc" -eq 0 ] && [ -x target/x86_64-unknown-linux-musl/release/antt ]; then
             target=target/x86_64-unknown-linux-musl/release
             flavour=static
           else
-            echo "::warning::статическая musl-сборка не удалась — собираю обычную glibc"
-            { echo; echo "=== fallback: glibc build ==="; } >> "$log"
+            echo "::warning::статическая musl-сборка не удалась (rc=$rc) — собираю обычную glibc"
+            echo "=== attempt 2: glibc ===" | tee -a "$log"
             cargo build --release -p antt -p antt-core 2>&1 | tee -a "$log"
+            rc2=${PIPESTATUS[0]}
             target=target/release
             flavour=glibc
+            if [ "$rc2" -ne 0 ] || [ ! -x "$target/antt" ]; then
+              echo "::error::не удалось собрать AnTT ни статически, ни с glibc"
+              echo "=== найденные бинарники ===" | tee -a "$log"
+              find . -type f -name 'antt*' -perm -u+x 2>/dev/null | head >> "$log"
+              echo "=== build.log (последние 80 строк) ==="
+              tail -80 "$log"
+              exit 1
+            fi
           fi
-          {
-            echo "ANTT_TARGET=$target"
-            echo "ANTT_FLAVOUR=$flavour"
-          } >> "$GITHUB_ENV"
-          echo "сборка: $(( $(date +%s) - start )) с, вариант: $flavour"
-          ls -la "$target/antt" "$target/antt-core"
-          file "$target/antt" || true
-          echo "--- ldd ---"; ldd "$target/antt" 2>&1 | head -3 || true
-          echo "--- smoke ---"; "$target/antt" --help 2>&1 | head -15 | tee -a "$log"
+
+          { echo "ANTT_TARGET=$target"; echo "ANTT_FLAVOUR=$flavour"; } >> "$GITHUB_ENV"
+          echo "сборка: $(( $(date +%s) - start )) с, вариант: $flavour" | tee -a "$log"
+          ls -la "$target/antt" "$target/antt-core" | tee -a "$log"
+          file "$target/antt" | tee -a "$log" || true
+          echo "--- ldd ---" | tee -a "$log"; ldd "$target/antt" 2>&1 | head -5 | tee -a "$log" || true
+          echo "--- smoke ---" | tee -a "$log"; "$target/antt" --help 2>&1 | head -15 | tee -a "$log" || true
 
       - name: Упаковать тулчейн AnTT
         run: |
@@ -233,7 +246,8 @@ jobs:
           git rm -rqf . >/dev/null 2>&1 || true
           rm -rf artifacts && mkdir -p artifacts
           cp "$GITHUB_WORKSPACE"/out/*.tar.gz artifacts/ 2>/dev/null || true
-          cp "$GITHUB_WORKSPACE"/out/build.log artifacts/ 2>/dev/null || true
+          log=$(find "$GITHUB_WORKSPACE" -maxdepth 4 -name build.log -type f 2>/dev/null | head -1)
+          [ -n "$log" ] && cp "$log" artifacts/build.log || true
           [ -n "$(ls -A artifacts)" ] || { echo "нечего публиковать (сборка упала до артефактов)"; }
           ( cd artifacts && sha256sum *.tar.gz > SHA256SUMS 2>/dev/null || true )
           cat > artifacts/README.md <<EOF
@@ -377,7 +391,8 @@ jobs:
           git rm -rqf . >/dev/null 2>&1 || true
           rm -rf artifacts && mkdir -p artifacts
           cp "$GITHUB_WORKSPACE"/out/*.tar.gz artifacts/ 2>/dev/null || true
-          cp "$GITHUB_WORKSPACE"/out/build.log artifacts/ 2>/dev/null || true
+          log=$(find "$GITHUB_WORKSPACE" -maxdepth 4 -name build.log -type f 2>/dev/null | head -1)
+          [ -n "$log" ] && cp "$log" artifacts/build.log || true
           ( cd artifacts && sha256sum *.tar.gz > SHA256SUMS 2>/dev/null || true )
           cat > artifacts/README.md <<EOF
           # Бинари Rattle, собранные в CI
