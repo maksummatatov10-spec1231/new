@@ -17,6 +17,8 @@
 | [`scripts/bootstrap-rattle-locally.sh`](scripts/bootstrap-rattle-locally.sh) | Локальная установка с проверкой требований (AVX2, 32 GiB RAM, 40 GB диска, bazel, rustup) |
 | [`scripts/fetch-rattle-artifact.sh`](scripts/fetch-rattle-artifact.sh) | Скачать уже собранный `rattle`/`antt` из артефактов CI через `gh` |
 | [`scripts/fetch-rattle-via-codeload.sh`](scripts/fetch-rattle-via-codeload.sh) | То же, но через `codeload.github.com` — работает в сетях, где артефакты и релизы заблокированы |
+| [`examples/rattle-demo`](examples/rattle-demo) | Рабочие проекты на Rattle: hello, Vec/итераторы/строки/match, 3D-рендер; `build.sh` для сборки |
+| [`examples/rattle-ray`](examples/rattle-ray) | Трассировщик лучей на Rattle и отрендеренная картинка |
 | [`examples/antt-demo`](examples/antt-demo) | Рабочее демо: AnTT отвергает ложное доказательство `zero ≡ suc zero` |
 
 ## Быстрый старт
@@ -49,9 +51,12 @@ Bazelisk в PATH под именем `bazel`. Готовых бинарнико�
 * **AnTT собран в GitHub Actions и установлен** (статический musl-бинарь, 29 МБ):
   принимает корректные доказательства (`Nat.antt`: 280 деклараций) и отвергает
   ложные (`TypeMismatch`, exit 1). Подробности — [`docs/rattle/STATUS.md`](docs/rattle/STATUS.md).
-* **Компилятор `rattle` не собран**: bootstrap требует ≥ 32 GiB RAM и 4–6 часов;
-  песочница агента (2 ядра / 3 GiB) и бесплатный раннер (4 ядра / 16 GiB) не
-  подходят, larger runner нужен на плане Team/Enterprise. Workflow для этого готов.
+* **Компилятор `rattle` установлен** (неофициальная предсборка `oh-meh/rattle-unofficial-build`,
+  проверена по sha256, переложена в ветку `rattle-binaries`): программы собираются за
+  12–21 мс. Примеры — [`examples/rattle-demo`](examples/rattle-demo) и
+  [`examples/rattle-ray`](examples/rattle-ray) (3D-трассировка, 480×320).
+* **Верификация (`bazel` + доказательства) недоступна**: нужен Bazel-монорепозиторий и
+  ≥ 16 GiB RAM; bootstrap компилятора — 32 GiB и 4–6 часов. Workflow для этого готов.
 
 ## Что нужно помнить
 

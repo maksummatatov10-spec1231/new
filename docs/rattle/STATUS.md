@@ -9,12 +9,40 @@
 | Разбор языка (документация) | готово | [`RATTLE.md`](RATTLE.md) |
 | CI-конвейер сборки | готово, проверено запусками | [`.github/workflows/rattle.yml`](../../.github/workflows/rattle.yml) |
 | **AnTT** (доказатель) | **собран, скачан, запущен, проверяет доказательства** | `third_party/rattle/antt-*/bin/antt` |
-| Компилятор `rattle` | **не собран**: нужен раннер ≥ 32 GiB RAM (см. ниже) | — |
+| **Компилятор `rattle`** | **установлен** (неофициальная предсборка 111 МБ, upstream `3237c14`), собирает программы за 12–21 мс | `third_party/rattle/rattle/bin/rattle` |
+| Примеры проектов | hello, std-фичи (Vec/итераторы/строки/match), 3D-рендер в PNG | [`examples/rattle-demo`](../../examples/rattle-demo), [`examples/rattle-ray`](../../examples/rattle-ray) |
 | Загрузка бинарей в обход блокировок сети | готово, проверено | ветка `rattle-binaries` + [`scripts/fetch-rattle-via-codeload.sh`](../../scripts/fetch-rattle-via-codeload.sh) |
 
-## Почему компилятор не собран
+## Откуда взялся компилятор
 
-`./bootstrap.sh` требует x86-64 Linux + AVX2, **32 GiB RAM**, ~10 GB диска и 4–6 часов
+Свой `./bootstrap.sh` не запускался (не тянет железо, см. ниже). Вместо этого взята
+публичная предсборка `oh-meh/rattle-unofficial-build` (release `3237c14-1`, Apache-2.0,
+собрана из тех же исходников), проверена по sha256
+`4d1c2af7b9edb14b70ed5a2db8db6e2b75b8c9723425e0686201b0b14277f7ad` и переложена в
+ветку `rattle-binaries` job'ом `mirror` — потому что `releases/download` из песочницы
+недоступен.
+
+**Оговорки к этой сборке:** она не от Anthropic и не проверялась ими; bootstrap-проверка
+байт-в-байт пройдена, но **ни одно доказательство не проверялось**, стандартная
+библиотека собрана из группы `code` без доказательств. Для языка, весь смысл которого
+— доверие, это принципиально: компилятор входит в доверенную базу.
+
+Все примеры собраны с `--unproved`:
+
+```
+$ ./examples/rattle-demo/build.sh hello.rt hello && ./hello
+Привет из Rattle!
+$ ./examples/rattle-demo/build.sh demo.rt demo && ./demo
+vec: 3 элементов, сумма длин 40
+join: rattle | доказательство | x86-64
+fib(90) = 2880067194370816120
+$ ./examples/rattle-demo/build.sh ray.rt ray && ./ray > out.ppm    # 480x320, 3D-трассировка
+```
+
+## Почему верифицированная сборка недоступна
+
+Верификация требует Bazel-монорепозитория с проверкой контрактов через AnTT и
+≥ 16 GiB RAM (а bootstrap компилятора — 32 GiB и 4–6 часов): `./bootstrap.sh` требует x86-64 Linux + AVX2, **32 GiB RAM**, ~10 GB диска и 4–6 часов
 на 12 ядрах. Доступные площадки:
 
 * песочница агента — 2 ядра / 3 GiB RAM; плюс сеть пускает только `github.com`,

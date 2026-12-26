@@ -1,0 +1,111 @@
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn mul(a: [f64; 3], k: f64) -> [f64; 3] {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+fn unit(a: [f64; 3]) -> [f64; 3] {
+    let l = dot(a, a).sqrt();
+    [a[0] / l, a[1] / l, a[2] / l]
+}
+
+// ближайшее пересечение со сферой: t или -1
+fn hit(ro: [f64; 3], rd: [f64; 3], c: [f64; 3], r: f64) -> f64 {
+    let oc = sub(ro, c);
+    let b = dot(oc, rd);
+    let cc = dot(oc, oc) - r * r;
+    let d = b * b - cc;
+    if d < 0.0 { return -1.0; }
+    let sq = d.sqrt();
+    let t1 = -b - sq;
+    if t1 > 0.001 { return t1; }
+    let t2 = -b + sq;
+    if t2 > 0.001 { return t2; }
+    -1.0
+}
+
+#[derive(Drop)]
+struct Scene {
+    centres: [[f64; 3]; 4],
+    radii: [f64; 4],
+    colours: [[f64; 3]; 4],
+}
+
+fn trace(sc: &Scene, ro: [f64; 3], rd: [f64; 3]) -> [f64; 3] {
+    let mut best = 1.0e9;
+    let mut which: i32 = -1;
+    let mut i = 0;
+    while i < 4 {
+        let t = hit(ro, rd, sc.centres[i as usize], sc.radii[i as usize]);
+        if t > 0.0 && t < best {
+            best = t;
+            which = i;
+        }
+        i = i + 1;
+    }
+    if which < 0 {
+        // небо: градиент
+        let k = 0.5 * (unit(rd)[1] + 1.0);
+        return [0.55 * (1.0 - k) + 0.16 * k, 0.72 * (1.0 - k) + 0.36 * k, 0.95 * (1.0 - k) + 0.62 * k];
+    }
+    let p = add(ro, mul(rd, best));
+    let n = unit(sub(p, sc.centres[which as usize]));
+    let light = unit([0.6, 0.9, 0.35]);
+    let diff = if dot(n, light) > 0.0 { dot(n, light) } else { 0.0 };
+    let refl = sub(mul(n, 2.0 * dot(n, light)), light);
+    let spec = if dot(refl, mul(rd, -1.0)) > 0.0 { dot(refl, mul(rd, -1.0)) } else { 0.0 };
+    let s = spec * spec * spec * spec * 0.6;
+    let base = sc.colours[which as usize];
+    let amb = 0.12;
+    [
+        base[0] * (amb + 0.95 * diff) + s,
+        base[1] * (amb + 0.95 * diff) + s,
+        base[2] * (amb + 0.95 * diff) + s,
+    ]
+}
+
+fn clamp8(x: f64) -> u32 {
+    let g = x.powf(1.0 / 2.2);
+    if g <= 0.0 { return 0; }
+    if g >= 1.0 { return 255; }
+    (g * 255.0) as u32
+}
+
+fn main() {
+    let w: u32 = 480;
+    let h: u32 = 320;
+    let sc = Scene {
+        centres: [[0.0, 0.0, -3.0], [-1.6, 0.15, -2.4], [1.5, -0.1, -2.9], [0.2, -1.05, -2.2]],
+        radii: [0.85, 0.5, 0.42, 0.28],
+        colours: [[0.95, 0.35, 0.25], [0.25, 0.6, 0.95], [0.9, 0.85, 0.3], [0.9, 0.9, 0.95]],
+    };
+    println!("P3");
+    println!("{} {}", w, h);
+    println!("255");
+    let mut y: u32 = 0;
+    while y < h {
+        let mut row = String::new();
+        let mut x: u32 = 0;
+        while x < w {
+            let u = (2.0 * (x as f64) - (w as f64)) / (h as f64);
+            let v = ((h as f64) - 2.0 * (y as f64)) / (h as f64);
+            let rd = unit([u, v, -1.4]);
+            let c = trace(&sc, [0.0, 0.0, 0.0], rd);
+            row.push_str(&clamp8(c[0]).to_string());
+            row.push(' ');
+            row.push_str(&clamp8(c[1]).to_string());
+            row.push(' ');
+            row.push_str(&clamp8(c[2]).to_string());
+            row.push(' ');
+            x = x + 1;
+        }
+        println!("{}", row);
+        y = y + 1;
+    }
+}
