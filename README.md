@@ -21,6 +21,25 @@
 | [`examples/rattle-ray`](examples/rattle-ray) | Трассировщик лучей на Rattle и отрендеренная картинка |
 | [`examples/antt-demo`](examples/antt-demo) | Рабочее демо: AnTT отвергает ложное доказательство `zero ≡ suc zero` |
 
+## Собрать и запустить программу на Rattle (проверено)
+
+Компилятор уже в репозитории: `third_party/rattle/rattle/bin/rattle` (+ `lib/*.rti`),
+неофициальная предсборка upstream `3237c14`, sha256 сверен.
+
+```bash
+cd examples/rattle-demo
+./build.sh hello.rt hello && ./hello        # 12–21 мс на сборку
+./build.sh demo.rt  demo  && ./demo         # Vec, итераторы, строки, match
+./build.sh ray.rt   ray   && ./ray > out.ppm  # 3D-трассировка 480x320, P3 PPM
+```
+
+Доказатель AnTT лежит вне воркспейса (лимит снапшота): `~/rattle-toolchain/antt-*/bin/antt`.
+Если папка `third_party/` не пережила снапшот — восстановление за секунды:
+
+```bash
+./scripts/fetch-rattle-via-codeload.sh
+```
+
 ## Быстрый старт
 
 ```bash
