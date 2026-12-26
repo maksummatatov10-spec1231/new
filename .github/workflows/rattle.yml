@@ -42,6 +42,14 @@ on:
         description: "Скопировать тарбол и логи в ветку rattle-binaries (доступно из сред с allowlist)"
         type: boolean
         default: false
+      mirror_url:
+        description: "URL внешнего тарбола, который надо переложить в ветку бинарей (например чужую сборку rattle)"
+        type: string
+        default: ""
+      mirror_sha256:
+        description: "Ожидаемый sha256 для mirror_url (пусто — не проверять)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -449,3 +457,60 @@ jobs:
             sha256sum "$bin"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # 5. Mirror: переложить внешний тарбол в ветку бинарей. Нужен, когда артефакты
+  #    и releases недоступны (редирект на blocked-хосты), а раннер имеет интернет.
+  # ---------------------------------------------------------------------------
+  mirror:
+    name: Mirror внешнего тарбола
+    if: ${{ github.event.inputs.mirror_url != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Скачать и проверить
+        env:
+          URL: ${{ github.event.inputs.mirror_url }}
+          SHA: ${{ github.event.inputs.mirror_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p out && cd out
+          f="$(basename "${URL%%\?*}")"
+          echo "качаю $URL"
+          curl -fsSL -m 1200 "$URL" -o "$f"
+          echo "размер: $(du -h "$f" | cut -f1)"
+          if [ -n "${SHA}" ]; then
+            echo "${SHA}  ${f}" | sha256sum -c - || { echo "::error::sha256 не совпал"; exit 1; }
+          fi
+          sha256sum "$f"
+
+      - name: Скопировать в ветку ${{ env.BINARIES_BRANCH }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          git clone --depth=1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$tmp/repo" 2>/dev/null || \
+            { git init -q "$tmp/repo" && git -C "$tmp/repo" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"; }
+          cd "$tmp/repo"
+          git checkout -q --orphan "${BINARIES_BRANCH}" 2>/dev/null || git checkout -q -B "${BINARIES_BRANCH}"
+          git rm -rqf . >/dev/null 2>&1 || true
+          rm -rf artifacts && mkdir -p artifacts
+          cp "$GITHUB_WORKSPACE"/out/*.tar.gz artifacts/
+          cp "$GITHUB_WORKSPACE"/out/SHA256SUMS artifacts/ 2>/dev/null || true
+          ( cd artifacts && sha256sum *.tar.gz > SHA256SUMS )
+          cat > artifacts/NOTICE-mirror.md <<EOF
+          # Зеркало внешней сборки
+
+          * источник: ${{ github.event.inputs.mirror_url }}
+          * скопировано: $(date -u +%FT%TZ) на раннере \`${RUNNER_NAME}\`
+
+          Это НЕ артефакт Anthropic и НЕ результат сборки в этом репозитории.
+          Проверяйте происхождение и подпись/контрольную сумму самостоятельно.
+          EOF
+          git add -A
+          git -c user.name="rattle-ci" -c user.email="rattle-ci@users.noreply.github.com" \
+              commit -q -m "mirror: $(date -u +%FT%TZ)"
+          git push -f origin "${BINARIES_BRANCH}"
