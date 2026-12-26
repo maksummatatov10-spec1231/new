@@ -24,7 +24,7 @@ on:
       mode:
         description: "Что собирать"
         type: choice
-        options: [probe, antt, bootstrap, all]
+        options: [probe, antt, bootstrap, all, assets]
         default: probe
       runner:
         description: "Метка раннера для тяжёлой сборки (bootstrap)"
@@ -513,4 +513,66 @@ jobs:
           git add -A
           git -c user.name="rattle-ci" -c user.email="rattle-ci@users.noreply.github.com" \
               commit -q -m "mirror: $(date -u +%FT%TZ)"
+          git push -f origin "${BINARIES_BRANCH}"
+
+  # ---------------------------------------------------------------------------
+  # 6. Assets: рендер SVG-слайдов (и любых SVG из репозитория) в PNG и PDF.
+  #    В песочнице нет cairo, поэтому растеризация делается здесь, на раннере.
+  # ---------------------------------------------------------------------------
+  assets:
+    name: Рендер слайдов (SVG -> PNG/PDF)
+    if: ${{ !cancelled() && github.event.inputs.mode == 'assets' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: rsvg-convert
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq librsvg2-bin >/dev/null
+          rsvg-convert --version
+
+      - name: Рендер
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          shopt -s nullglob
+          files=(examples/rattle-slides/slide*.svg)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::нет slide*.svg"; exit 1; }
+          for f in "${files[@]}"; do
+            n="$(basename "$f" .svg)"
+            rsvg-convert -w 1280 -h 720 "$f" -o "out/${n}.png"
+            echo "out/${n}.png $(du -h "out/${n}.png" | cut -f1)"
+          done
+          rsvg-convert -f pdf -o out/deck.pdf "${files[@]}"
+          cp examples/rattle-slides/deck.html out/ 2>/dev/null || true
+          ( cd out && tar czf slides.tar.gz *.png deck.pdf && sha256sum slides.tar.gz )
+
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: rattle-slides
+          path: out/slides.tar.gz
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Скопировать в ветку ${{ env.BINARIES_BRANCH }}
+        if: ${{ always() && github.event.inputs.publish_branch == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          git clone --depth=1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$tmp/repo" 2>/dev/null || \
+            { git init -q "$tmp/repo" && git -C "$tmp/repo" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"; }
+          cd "$tmp/repo"
+          git checkout -q --orphan "${BINARIES_BRANCH}" 2>/dev/null || git checkout -q -B "${BINARIES_BRANCH}"
+          git rm -rqf . >/dev/null 2>&1 || true
+          rm -rf artifacts && mkdir -p artifacts
+          cp "$GITHUB_WORKSPACE"/out/*.tar.gz artifacts/
+          ( cd artifacts && sha256sum *.tar.gz > SHA256SUMS )
+          git add -A
+          git -c user.name="rattle-ci" -c user.email="rattle-ci@users.noreply.github.com" \
+              commit -q -m "slides: $(date -u +%FT%TZ)"
           git push -f origin "${BINARIES_BRANCH}"
