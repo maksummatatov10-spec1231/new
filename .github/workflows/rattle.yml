@@ -179,24 +179,41 @@ jobs:
           restore-keys: |
             antt-${{ env.RATTLE_SHA }}-${{ runner.os }}-
 
-      - name: cargo build --release -p antt -p antt-core
+      - name: musl-тулчейн (для статического бинарника)
+        run: sudo apt-get install -y -qq musl-tools file
+
+      - name: cargo build --release (static musl, иначе glibc)
         run: |
           set -euo pipefail
           . "$HOME/.cargo/env"
           cd src/rattle/antt
-          /usr/bin/time -v cargo build --release -p antt -p antt-core 2>&1 | tail -30 || \
+          export CC_x86_64_unknown_linux_musl=musl-gcc
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
+          start=$(date +%s)
+          if cargo build --release --target x86_64-unknown-linux-musl -p antt -p antt-core; then
+            echo "ANTT_TARGET=target/x86_64-unknown-linux-musl/release" >> "$GITHUB_ENV"
+            echo "ANTT_FLAVOUR=static" >> "$GITHUB_ENV"
+          else
+            echo "::warning::статическая musl-сборка не удалась — собираю под glibc (запустится только на новых glibc)"
             cargo build --release -p antt -p antt-core
-          ls -la target/release/antt target/release/antt-core
-          ./target/release/antt --help | head -20
+            echo "ANTT_TARGET=target/release" >> "$GITHUB_ENV"
+            echo "ANTT_FLAVOUR=glibc" >> "$GITHUB_ENV"
+          fi
+          echo "сборка: $(( $(date +%s) - start )) с, вариант: $ANTT_FLAVOUR"
+          ls -la "$ANTT_TARGET/antt" "$ANTT_TARGET/antt-core"
+          file "$ANTT_TARGET/antt" || true
+          ldd "$ANTT_TARGET/antt" 2>&1 | head -3 || true
+          "$ANTT_TARGET/antt" --help | head -10
 
       - name: Упаковать тулчейн AnTT
         run: |
           set -euo pipefail
           mkdir -p out
-          stage="out/antt-${RATTLE_SHA:0:10}-x86_64-linux"
+          stage="out/antt-${RATTLE_SHA:0:10}-x86_64-linux-${ANTT_FLAVOUR}"
           mkdir -p "$stage/bin" "$stage/share"
-          cp src/rattle/antt/target/release/antt "$stage/bin/"
-          cp src/rattle/antt/target/release/antt-core "$stage/bin/"
+          cp "src/rattle/antt/${ANTT_TARGET}/antt" "$stage/bin/"
+          cp "src/rattle/antt/${ANTT_TARGET}/antt-core" "$stage/bin/"
+          { echo "antt @ ${RATTLE_SHA}"; echo "вариант: ${ANTT_FLAVOUR}"; echo "собран: $(date -u +%FT%TZ)"; echo "раннер: ${RUNNER_NAME}"; } > "$stage/BUILD-INFO.txt"
           cp -rL src/rattle/antt/lib "$stage/share/lib" 2>/dev/null || true
           cp src/rattle/antt/README.md "$stage/share/" 2>/dev/null || true
           cp -rL src/rattle/antt/docs "$stage/share/docs" 2>/dev/null || true
