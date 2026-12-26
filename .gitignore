@@ -1,0 +1,14 @@
+# Исходники Rattle, которые скачивают скрипты/CI (≈1 GB, 59k файлов)
+/src/
+/tmp/
+/out/
+/build/
+/dist/
+/third_party/rattle/
+
+# Локальные артефакты сборки
+*.tar.gz
+*.sha256
+.DS_Store
+__pycache__/
+node_modules/

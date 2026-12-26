@@ -1,0 +1,362 @@
+name: Rattle toolchain
+
+# Сборка языка Rattle (github.com/anthropics/rattle) силами GitHub Actions.
+#
+# Почему именно так: официальные сборки Anthropic не публикует (в релизах пусто),
+# а bootstrap компилятора требует x86-64 Linux + AVX2, 32 GiB RAM, ~10 GB диска
+# и 4–6 часов на 12 ядрах. Песочница агента (2 ядра / 3 GiB) и стандартный
+# раннер GitHub (4 ядра / 16 GiB) этого не выдерживают — нужен larger runner.
+#
+# Режимы (workflow_dispatch -> mode):
+#   probe      — быстрая проверка: раннер, доступность исходников, базовая статистика
+#   antt       — собрать AnTT (доказатель, ~15 мин, 9 GiB) и выложить артефакт.
+#                Это единственная часть тулчейна, которая реально собирается на
+#                бесплатном ubuntu-latest.
+#   bootstrap  — полная сборка компилятора rattle (./bootstrap.sh). Нужен раннер
+#                >= 16 ядер / 64 GiB / 40+ GB диска (например ubuntu-latest-16-cores,
+#                доступен только в планах Team/Enterprise).
+#   all        — antt + bootstrap + smoke-проверка готового компилятора.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Что собирать"
+        type: choice
+        options: [probe, antt, bootstrap, all]
+        default: probe
+      runner:
+        description: "Метка раннера для тяжёлой сборки (bootstrap)"
+        type: string
+        default: ubuntu-latest-16-cores
+      rattle_sha:
+        description: "Коммит anthropics/rattle (по умолчанию — initial release)"
+        type: string
+        default: "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+      make_release:
+        description: "Опубликовать собранный бинарь как GitHub Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rattle-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RATTLE_REPO: anthropics/rattle
+  RATTLE_SHA: ${{ github.event.inputs.rattle_sha || '3237c1496bb7566637d2bacf51c67d8c984d4e56' }}
+  RATTLE_MODE: ${{ github.event.inputs.mode || 'probe' }}
+  ANTT_TOOLCHAIN: nightly-2026-08-15
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Probe: 2 минуты, всегда бесплатно. Проверяет, что исходники доступны и
+  #    что окружение вообще понимает, чего от него хотят.
+  # ---------------------------------------------------------------------------
+  probe:
+    name: Probe (окружение и исходники)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.src.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Отчёт о раннере
+        run: |
+          {
+            echo "### Probe"
+            echo ""
+            echo "| Параметр | Значение |"
+            echo "|---|---|"
+            echo "| режим | \`${RATTLE_MODE}\` |"
+            echo "| раннер | \`${RUNNER_NAME}\` |"
+            echo "| CPU | $(nproc) ядер |"
+            echo "| RAM | $(awk '/MemTotal/{printf "%d", $2/1024/1024}' /proc/meminfo) GiB |"
+            echo "| диск (/) | $(df -BG --output=avail / | tail -1 | tr -dc '0-9') GiB свободно |"
+            echo "| AVX2 | $(grep -qw avx2 /proc/cpuinfo && echo да || echo нет) |"
+            echo "| AVX-512 | $(grep -qw avx512f /proc/cpuinfo && echo да || echo нет) |"
+            echo "| коммит rattle | \`${RATTLE_SHA}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          df -h
+
+      - name: Скачать исходники (--depth=1, ~1 GB)
+        id: src
+        run: |
+          set -euo pipefail
+          mkdir -p src
+          cd src
+          rm -rf rattle && git init -q rattle && cd rattle
+          git remote add origin "https://github.com/${RATTLE_REPO}.git"
+          if git fetch --depth=1 origin "${RATTLE_SHA}" 2>/dev/null; then
+            git checkout -q FETCH_HEAD
+          else
+            echo "::warning::Не удалось получить ${RATTLE_SHA} напрямую, беру main"
+            git fetch --depth=1 origin main
+            git checkout -q FETCH_HEAD
+          fi
+          sha="$(git rev-parse HEAD)"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "HEAD = ${sha}"
+          git log -1 --format='%H %ad %s' --date=iso
+          du -sh . 2>/dev/null | tail -1
+          test -f rattle/bootstrap.sh && test -f antt/README.md && echo "структура в порядке"
+
+      - name: Ключевые версии из исходников
+        run: |
+          echo "bazel (из rattle/.bazelversion): $(cat src/rattle/rattle/.bazelversion 2>/dev/null || echo '?')"
+          echo "rust (из antt/rust-toolchain.toml): $(grep -o 'nightly-[0-9-]*' src/rattle/antt/rust-toolchain.toml || echo '?')"
+          echo "файлов .rt: $(find src/rattle/rattle -name '*.rt' | wc -l)"
+          echo "файлов .antt: $(find src/rattle -name '*.antt' | wc -l)"
+          echo "демо: $(ls src/rattle/rattle/examples 2>/dev/null | tr '\n' ' ')"
+
+      - name: Сохранить отчёт
+        run: |
+          mkdir -p out
+          sha="$(cat src/rattle/.git/HEAD 2>/dev/null || true)"
+          (cd src/rattle && git log -1 --format='{"sha":"%H","date":"%ad","subject":"%s"}' --date=iso) > out/source.json
+          cat out/source.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattle-probe
+          path: out/source.json
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 2. AnTT: доказатель, на котором держится Rattle. Собирается обычным cargo,
+  #    ~15 минут и 9 GiB RAM — проходит даже на бесплатном раннере.
+  # ---------------------------------------------------------------------------
+  antt:
+    name: AnTT (cargo build)
+    needs: probe
+    if: ${{ !cancelled() && (env.RATTLE_MODE == 'antt' || env.RATTLE_MODE == 'all') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Зависимости сборки
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential cmake git >/dev/null
+
+      - name: rustup + закреплённый тулчейн
+        run: |
+          set -euo pipefail
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${ANTT_TOOLCHAIN}"
+          . "$HOME/.cargo/env"
+          rustup target add x86_64-unknown-linux-musl --toolchain "${ANTT_TOOLCHAIN}"
+          rustc --version && cargo --version
+
+      - name: Исходники rattle @ ${RATTLE_SHA}
+        run: |
+          set -euo pipefail
+          mkdir -p src && cd src
+          rm -rf rattle && git init -q rattle && cd rattle
+          git remote add origin "https://github.com/${RATTLE_REPO}.git"
+          git fetch --depth=1 origin "${RATTLE_SHA}"
+          git checkout -q FETCH_HEAD
+          git rev-parse HEAD
+
+      # Кэш cargo: AnTT — большая Rust-библиотека, повторная сборка дешевле.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src/rattle/antt/target
+          key: antt-${{ env.RATTLE_SHA }}-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            antt-${{ env.RATTLE_SHA }}-${{ runner.os }}-
+
+      - name: cargo build --release -p antt -p antt-core
+        run: |
+          set -euo pipefail
+          . "$HOME/.cargo/env"
+          cd src/rattle/antt
+          /usr/bin/time -v cargo build --release -p antt -p antt-core 2>&1 | tail -30 || \
+            cargo build --release -p antt -p antt-core
+          ls -la target/release/antt target/release/antt-core
+          ./target/release/antt --help | head -20
+
+      - name: Упаковать тулчейн AnTT
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          stage="out/antt-${RATTLE_SHA:0:10}-x86_64-linux"
+          mkdir -p "$stage/bin" "$stage/share"
+          cp src/rattle/antt/target/release/antt "$stage/bin/"
+          cp src/rattle/antt/target/release/antt-core "$stage/bin/"
+          cp -rL src/rattle/antt/lib "$stage/share/lib" 2>/dev/null || true
+          cp src/rattle/antt/README.md "$stage/share/" 2>/dev/null || true
+          cp -rL src/rattle/antt/docs "$stage/share/docs" 2>/dev/null || true
+          cp src/rattle/LICENSE "$stage/" 2>/dev/null || true
+          (cd out && tar czf "$(basename "$stage").tar.gz" "$(basename "$stage")" && sha256sum *.tar.gz)
+          du -sh out/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: antt-toolchain
+          path: out/antt-*.tar.gz
+          retention-days: 30
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 3. Bootstrap компилятора rattle. Тяжёлый шаг: 4–6 часов, 32 GiB RAM, 10 GB.
+  # ---------------------------------------------------------------------------
+  bootstrap:
+    name: Rattle bootstrap (тяжёлая сборка)
+    needs: probe
+    if: ${{ !cancelled() && (env.RATTLE_MODE == 'bootstrap' || env.RATTLE_MODE == 'all') }}
+    runs-on: ${{ github.event.inputs.runner || 'ubuntu-latest-16-cores' }}
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверка требований раннера
+        run: |
+          set -euo pipefail
+          cores=$(nproc)
+          mem=$(awk '/MemTotal/{printf "%d", $2/1024/1024}' /proc/meminfo)
+          disk=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
+          echo "cores=$cores mem=${mem}GiB disk=${disk}GiB"
+          fail=0
+          if [ "$mem" -lt 30 ]; then
+            echo "::error::Bootstrap требует >= 32 GiB RAM (README rattle), есть ${mem} GiB. Задай inputs.runner с larger runner (например ubuntu-latest-16-cores)."
+            fail=1
+          fi
+          if [ "$cores" -lt 8 ]; then
+            echo "::error::Нужно >= 8 ядер (рекомендовано 12), есть ${cores}."
+            fail=1
+          fi
+          if [ "$disk" -lt 40 ]; then
+            echo "::error::Нужно >= 40 GB свободного диска (тесты просят до 100 GB), есть ${disk} GB."
+            fail=1
+          fi
+          [ "$(uname -m)" = "x86_64" ] || { echo "::error::Нужен x86-64 Linux."; fail=1; }
+          grep -qw avx2 /proc/cpuinfo || { echo "::error::Нужен AVX2."; fail=1; }
+          if [ "$fail" -ne 0 ]; then
+            echo "::notice::Бесплатный ubuntu-latest не подходит: 4 ядра / 16 GiB. Нужен larger runner (план Team/Enterprise) или своя машина."
+            exit 1
+          fi
+
+      - name: bazelisk как bazel
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/bazelisk https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
+          chmod +x /tmp/bazelisk
+          sudo mv /tmp/bazelisk /usr/local/bin/bazel
+          bazel version || true
+
+      - name: rustup + musl target
+        run: |
+          set -euo pipefail
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${ANTT_TOOLCHAIN}"
+          . "$HOME/.cargo/env"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup target add x86_64-unknown-linux-musl --toolchain "${ANTT_TOOLCHAIN}"
+          rustc --version
+
+      - name: Исходники rattle @ ${RATTLE_SHA}
+        run: |
+          set -euo pipefail
+          mkdir -p src && cd src
+          rm -rf rattle && git init -q rattle && cd rattle
+          git remote add origin "https://github.com/${RATTLE_REPO}.git"
+          git fetch --depth=1 origin "${RATTLE_SHA}"
+          git checkout -q FETCH_HEAD
+          git rev-parse HEAD
+          du -sh .
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/bazel
+            ~/.cargo/registry
+            src/rattle/antt/target
+          key: rattle-bazel-${{ env.RATTLE_SHA }}-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            rattle-bazel-${{ env.RATTLE_SHA }}-${{ runner.os }}-
+
+      - name: ./bootstrap.sh (4–6 часов, может молчать час — это норма)
+        run: |
+          set -euo pipefail
+          . "$HOME/.cargo/env"
+          cd src/rattle/rattle
+          (cd ../antt && rustup target add x86_64-unknown-linux-musl)
+          start=$(date +%s)
+          ./bootstrap.sh
+          echo "bootstrap занял $(( ($(date +%s) - start) / 60 )) мин"
+          ls -la build/rattle
+          file build/rattle || true
+
+      - name: Упаковать rattle
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          bin=src/rattle/rattle/build/rattle
+          test -x "$bin"
+          stage="out/rattle-${RATTLE_SHA:0:10}-x86_64-linux"
+          mkdir -p "$stage/bin" "$stage/share"
+          cp "$bin" "$stage/bin/rattle"
+          cp src/rattle/rattle/README.md "$stage/share/" 2>/dev/null || true
+          cp -rL src/rattle/rattle/docs "$stage/share/docs" 2>/dev/null || true
+          cp -rL src/rattle/skills "$stage/share/skills" 2>/dev/null || true
+          cp src/rattle/LICENSE src/rattle/NOTICE "$stage/" 2>/dev/null || true
+          { echo "rattle @ ${RATTLE_SHA}"; echo "собран: $(date -u +%FT%TZ)"; echo "раннер: ${RUNNER_NAME}"; } > "$stage/BUILD-INFO.txt"
+          (cd out && tar czf "$(basename "$stage").tar.gz" "$(basename "$stage")" && sha256sum *.tar.gz)
+          du -sh out/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattle-compiler
+          path: out/rattle-*.tar.gz
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: GitHub Release (опционально)
+        if: ${{ github.event.inputs.make_release == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="rattle-${RATTLE_SHA:0:10}"
+          gh release view "$tag" >/dev/null 2>&1 || \
+            gh release create "$tag" --title "Rattle ${RATTLE_SHA:0:10}" \
+              --notes "Сборка компилятора Rattle из anthropics/rattle@${RATTLE_SHA} (Apache-2.0). Research preview: не аудирован, не для продакшена."
+          gh release upload "$tag" out/rattle-*.tar.gz --clobber
+
+  # ---------------------------------------------------------------------------
+  # 4. Smoke: проверить, что бинарь запускается (статический musl-бинарник).
+  # ---------------------------------------------------------------------------
+  smoke:
+    name: Smoke test бинаря
+    needs: [bootstrap]
+    if: ${{ !cancelled() && needs.bootstrap.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rattle-compiler
+          path: out
+
+      - name: Распаковать и запустить
+        run: |
+          set -euo pipefail
+          cd out && tar xzf rattle-*.tar.gz && cd ..
+          bin=$(find out -type f -name rattle -perm -u+x | head -1)
+          file "$bin"
+          "$bin" --help | head -40 || true
+          {
+            echo "### Smoke"
+            echo '```'
+            "$bin" --version 2>&1 || true
+            sha256sum "$bin"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
