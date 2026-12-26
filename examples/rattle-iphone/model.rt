@@ -1,0 +1,784 @@
+#![targets("x86_64-linux")]
+
+// iPhone 18 Pro Max — параметрическая модель на Rattle, экспорт в glTF 2.0 (.glb).
+// Единицы модели — миллиметры, в GLB пишутся метры (как требует конвенция glTF).
+// Геометрия: скруглённый корпус с фаской, стекло, экран с обоями и иконками,
+// Dynamic Island, площадка камер с тремя объективами, кольцами и стеклом,
+// кнопки, USB-C, динамики. Всё считается и пакуется самим Rattle: без библиотек.
+
+#[derive(Drop)]
+struct Mesh {
+    pos: Vec<[f64; 3]>,
+    faces: Vec<[u32; 3]>,
+    mats: Vec<u32>,
+}
+
+#[derive(Drop)]
+struct Mat {
+    name: String,
+    color: [f64; 4],
+    metallic: f64,
+    rough: f64,
+    emissive: f64,
+}
+
+impl Mesh {
+    fn new() -> Mesh {
+        Mesh { pos: Vec::new(), faces: Vec::new(), mats: Vec::new() }
+    }
+    fn v(&mut self, p: [f64; 3]) -> u32 {
+        self.pos.push(p);
+        (self.pos.len() - 1) as u32
+    }
+    fn tri(&mut self, a: u32, b: u32, c: u32, m: u32) {
+        self.faces.push([a, b, c]);
+        self.mats.push(m);
+    }
+    fn quad(&mut self, a: u32, b: u32, c: u32, d: u32, m: u32) {
+        self.tri(a, b, c, m);
+        self.tri(a, c, d, m);
+    }
+}
+
+// ---------------------------------------------------------------- примитивы
+
+fn rad(deg: f64) -> f64 {
+    deg * 3.14159265358979323846 / 180.0
+}
+
+// замкнутый контур скруглённого прямоугольника (CCW при взгляде с +Z)
+fn rrect(w: f64, h: f64, r: f64, seg: usize, inset: f64, z: f64) -> Vec<[f64; 3]> {
+    let w2 = w / 2.0 - inset;
+    let h2 = h / 2.0 - inset;
+    let mut rr = r - inset;
+    if rr < 0.02 {
+        rr = 0.02;
+    }
+    let a = w2 - rr;
+    let b = h2 - rr;
+    let mut pts: Vec<[f64; 3]> = Vec::new();
+    let mut k = 0;
+    while k < 4 {
+        let mut s = 0;
+        while s < seg {
+            let ang = rad(90.0 * (k as f64) + 90.0 * (s as f64) / (seg as f64));
+            let (cx, cy) = match k {
+                0 => (a, b),
+                1 => (-a, b),
+                2 => (-a, -b),
+                _ => (a, -b),
+            };
+            pts.push([cx + rr * ang.cos(), cy + rr * ang.sin(), z]);
+            s = s + 1;
+        }
+        k = k + 1;
+    }
+    pts
+}
+
+fn circle_pts(cx: f64, cy: f64, r: f64, seg: usize, z: f64) -> Vec<[f64; 3]> {
+    let mut pts: Vec<[f64; 3]> = Vec::new();
+    let mut i = 0;
+    while i < seg {
+        let ang = 2.0 * 3.14159265358979323846 * (i as f64) / (seg as f64);
+        pts.push([cx + r * ang.cos(), cy + r * ang.sin(), z]);
+        i = i + 1;
+    }
+    pts
+}
+
+// соединить два контура одинаковой длины (нижний -> верхний)
+fn loft(m: &mut Mesh, lo: &Vec<[f64; 3]>, hi: &Vec<[f64; 3]>, mat: u32) {
+    let n = lo.len();
+    let mut i = 0;
+    while i < n {
+        let j = (i + 1) % n;
+        let a = m.v(lo[i]);
+        let b = m.v(lo[j]);
+        let c = m.v(hi[j]);
+        let d = m.v(hi[i]);
+        m.quad(a, b, c, d, mat);
+        i = i + 1;
+    }
+}
+
+fn mean_z(pts: &Vec<[f64; 3]>) -> f64 {
+    let mut s = 0.0;
+    let mut i = 0;
+    while i < pts.len() {
+        s = s + pts[i][2];
+        i = i + 1;
+    }
+    s / (pts.len() as f64)
+}
+
+fn mean_xy(pts: &Vec<[f64; 3]>) -> [f64; 3] {
+    let mut x = 0.0;
+    let mut y = 0.0;
+    let mut i = 0;
+    while i < pts.len() {
+        x = x + pts[i][0];
+        y = y + pts[i][1];
+        i = i + 1;
+    }
+    [x / (pts.len() as f64), y / (pts.len() as f64), mean_z(pts)]
+}
+
+// заглушка контура веером; up = true -> нормаль в +Z
+fn cap(m: &mut Mesh, pts: &Vec<[f64; 3]>, up: bool, mat: u32) {
+    let c = mean_xy(pts);
+    let ci = m.v(c);
+    let n = pts.len();
+    let mut i = 0;
+    while i < n {
+        let j = (i + 1) % n;
+        let a = m.v(pts[i]);
+        let b = m.v(pts[j]);
+        if up {
+            m.tri(ci, a, b, mat);
+        } else {
+            m.tri(ci, b, a, mat);
+        }
+        i = i + 1;
+    }
+}
+
+// кольцевая заглушка между двумя контурами одной длины
+fn annulus(m: &mut Mesh, inner: &Vec<[f64; 3]>, outer: &Vec<[f64; 3]>, up: bool, mat: u32) {
+    let n = inner.len();
+    let mut i = 0;
+    while i < n {
+        let j = (i + 1) % n;
+        let a = m.v(inner[i]);
+        let b = m.v(outer[i]);
+        let c = m.v(outer[j]);
+        let d = m.v(inner[j]);
+        if up {
+            m.quad(a, b, c, d, mat);
+        } else {
+            m.quad(a, d, c, b, mat);
+        }
+        i = i + 1;
+    }
+}
+
+// пластина со скруглёнными рёбрами: от z0 до z1 с фаской bevel
+fn slab(m: &mut Mesh, w: f64, h: f64, r: f64, seg: usize, z0: f64, z1: f64, bevel: f64, mat: u32) {
+    let steps = 5;
+    let mut levels: Vec<[f64; 2]> = Vec::new(); // (z, inset)
+    let mut i = 0;
+    while i <= steps {
+        let t = (i as f64) / (steps as f64);
+        let ang = t * 3.14159265358979323846 / 2.0;
+        levels.push([z0 + bevel * (1.0 - ang.cos()), bevel * (1.0 - ang.sin())]);
+        i = i + 1;
+    }
+    levels.push([z1 - bevel, 0.0]);
+    let mut j = steps + 1;
+    while j >= 0 {
+        let t = (j as f64) / (steps as f64);
+        let ang = t * 3.14159265358979323846 / 2.0;
+        levels.push([z1 - bevel + bevel * ang.sin(), bevel * (1.0 - ang.cos())]);
+        if j == 0 {
+            break;
+        }
+        j = j - 1;
+    }
+
+    let mut loops: Vec<Vec<[f64; 3]>> = Vec::new();
+    for lv in &levels {
+        loops.push(rrect(w, h, r, seg, lv[1], lv[0]));
+    }
+    // низ
+    cap(m, &loops[0], false, mat);
+    let mut i2 = 0;
+    while i2 + 1 < loops.len() {
+        loft(m, &loops[i2], &loops[i2 + 1], mat);
+        i2 = i2 + 1;
+    }
+    cap(m, &loops[loops.len() - 1], true, mat);
+}
+
+// цилиндр-кольцо (объектив): внешняя стенка, верхнее кольцо, внутренняя стенка
+fn lens(m: &mut Mesh, cx: f64, cy: f64, z_base: f64, r_out: f64, r_in: f64, height: f64, seg: usize, mat_metal: u32, mat_glass: u32) {
+    let o0 = circle_pts(cx, cy, r_out, seg, z_base);
+    let o1 = circle_pts(cx, cy, r_out, seg, z_base + height * 0.55);
+    let o2 = circle_pts(cx, cy, r_out - 0.25, seg, z_base + height);
+    let i2 = circle_pts(cx, cy, r_in + 0.25, seg, z_base + height);
+    let i1 = circle_pts(cx, cy, r_in, seg, z_base + height - 0.1);
+    let i0 = circle_pts(cx, cy, r_in, seg, z_base - 0.4);
+    loft(m, &o0, &o1, mat_metal);
+    loft(m, &o1, &o2, mat_metal);
+    annulus(m, &i2, &o2, true, mat_metal);
+    loft(m, &i1, &i2, mat_metal);
+    loft(m, &i0, &i1, mat_glass);
+    cap(m, &i0, false, mat_glass);
+}
+
+fn cyl(m: &mut Mesh, cx: f64, cy: f64, z0: f64, z1: f64, r: f64, seg: usize, mat: u32) {
+    let a = circle_pts(cx, cy, r, seg, z0);
+    let b = circle_pts(cx, cy, r, seg, z1);
+    loft(m, &a, &b, mat);
+    cap(m, &b, true, mat);
+}
+
+// ---------------------------------------------------------------- материалы
+
+fn mat_name(i: u32) -> String {
+    format!("m{}", i)
+}
+
+fn palette() -> Vec<Mat> {
+    let mut p: Vec<Mat> = Vec::new();
+    // 0 корпус — титан
+    p.push(Mat { name: String::from("frame-titanium"), color: [0.52, 0.53, 0.57, 1.0], metallic: 1.0, rough: 0.28, emissive: 0.0 });
+    // 1 заднее стекло
+    p.push(Mat { name: String::from("back-glass-blue"), color: [0.045, 0.07, 0.16, 1.0], metallic: 0.0, rough: 0.34, emissive: 0.0 });
+    // 2 площадка камер
+    p.push(Mat { name: String::from("camera-plateau"), color: [0.05, 0.08, 0.17, 1.0], metallic: 0.0, rough: 0.48, emissive: 0.0 });
+    // 3 дисплей
+    p.push(Mat { name: String::from("display"), color: [0.004, 0.004, 0.008, 1.0], metallic: 0.0, rough: 0.22, emissive: 0.0 });
+    // 4 чёрный пластик (остров, разъёмы)
+    p.push(Mat { name: String::from("black-plastic"), color: [0.012, 0.012, 0.018, 1.0], metallic: 0.0, rough: 0.30, emissive: 0.03 });
+    // 5 стекло объектива
+    p.push(Mat { name: String::from("lens-glass"), color: [0.02, 0.04, 0.09, 1.0], metallic: 0.7, rough: 0.05, emissive: 0.0 });
+    // 6 вспышка
+    p.push(Mat { name: String::from("flash"), color: [0.96, 0.94, 0.86, 1.0], metallic: 0.0, rough: 0.18, emissive: 0.0 });
+    // 7 металл колец
+    p.push(Mat { name: String::from("lens-ring"), color: [0.80, 0.81, 0.85, 1.0], metallic: 1.0, rough: 0.12, emissive: 0.0 });
+    // 8..25 обои: 18 полос градиента
+    let strips = 18;
+    let mut i = 0;
+    while i < strips {
+        let t = (i as f64) / ((strips - 1) as f64);
+        let r = 0.035 * t + 0.40 * (1.0 - t);
+        let g = 0.09 * t + 0.06 * (1.0 - t);
+        let b = 0.40 * t + 0.36 * (1.0 - t);
+        p.push(Mat { name: format!("wall-{}", i), color: [r, g, b, 1.0], metallic: 0.0, rough: 0.5, emissive: 0.14 });
+        i = i + 1;
+    }
+    // 26..33 иконки приложений
+    let icon_colors: [[f64; 3]; 8] = [
+        [0.95, 0.22, 0.15], [0.12, 0.55, 0.95], [0.16, 0.82, 0.42], [0.97, 0.72, 0.12],
+        [0.58, 0.26, 0.94], [0.96, 0.30, 0.58], [0.10, 0.86, 0.80], [0.86, 0.88, 0.93],
+    ];
+    let mut k = 0;
+    while k < 8 {
+        let c = icon_colors[k];
+        p.push(Mat { name: format!("icon-{}", k), color: [c[0], c[1], c[2], 1.0], metallic: 0.0, rough: 0.35, emissive: 0.12 });
+        k = k + 1;
+    }
+    // 34 док-бар
+    p.push(Mat { name: String::from("dock"), color: [0.06, 0.07, 0.10, 1.0], metallic: 0.0, rough: 0.6, emissive: 0.06 });
+    p
+}
+
+// ---------------------------------------------------------------- сборка
+
+fn build_phone(m: &mut Mesh) {
+    let w = 77.6;
+    let h = 163.4;
+    let d = 8.25;
+    let r = 11.5;
+    let seg = 24;
+    let zf = d / 2.0;
+    let zb = -d / 2.0;
+
+    // 1. корпус
+    slab(m, w, h, r, seg, zb, zf, 0.75, 0);
+
+    // 2. заднее стекло
+    slab(m, w - 2.4, h - 2.4, r - 1.2, seg, zb - 0.02, zb + 0.12, 0.10, 1);
+
+    // 3. стекло экрана
+    slab(m, w - 2.2, h - 2.2, r - 1.1, seg, zf - 0.12, zf + 0.02, 0.08, 3);
+
+    // 4. дисплей (чуть утоплен)
+    let dw = w - 3.6;
+    let dh = h - 3.6;
+    let dr = r - 1.8;
+    let dz = zf + 0.03;
+    let disp = rrect(dw, dh, dr, seg, 0.0, dz);
+    cap(m, &disp, true, 3);
+
+    // 5. обои: 18 полос + иконки (плоскости поверх дисплея)
+    let ww = dw - 1.2 * dr;
+    let wh = dh - 1.2 * dr;
+    let strips = 18;
+    let mut i = 0;
+    while i < strips {
+        let y0 = -wh / 2.0 + wh * (i as f64) / (strips as f64);
+        let y1 = -wh / 2.0 + wh * ((i + 1) as f64) / (strips as f64);
+        let a = m.v([-ww / 2.0, y0, dz + 0.01]);
+        let b = m.v([ww / 2.0, y0, dz + 0.01]);
+        let c = m.v([ww / 2.0, y1, dz + 0.01]);
+        let dd = m.v([-ww / 2.0, y1, dz + 0.01]);
+        m.quad(a, b, c, dd, 8 + (i as u32));
+        i = i + 1;
+    }
+
+    // 6. иконки 4x2
+    let icon = 12.5;
+    let gapx = 3.4;
+    let mut row = 0;
+    while row < 3 {
+        let mut col = 0;
+        while col < 4 {
+            let cx = (col as f64 - 1.5) * (icon + gapx + 2.0);
+            let cy = wh / 2.0 - 26.0 - (row as f64) * (icon + gapx);
+            let pts = rrect_at(cx, cy, icon, icon, 3.6, 8, dz + 0.02);
+            let c = m.v([cx, cy, dz + 0.02]);
+            let n = pts.len();
+            let mut p = 0;
+            while p < n {
+                let q = (p + 1) % n;
+                let a = m.v(pts[p]);
+                let b = m.v(pts[q]);
+                m.tri(c, a, b, 26 + (((row * 4 + col) % 8) as u32));
+                p = p + 1;
+            }
+            col = col + 1;
+        }
+        row = row + 1;
+    }
+
+    // 6b. док-бар
+    let dock = rrect_at(0.0, -wh / 2.0 + 15.0, ww - 14.0, 21.0, 10.0, 20, dz + 0.015);
+    let dc = m.v([0.0, -wh / 2.0 + 15.0, dz + 0.015]);
+    let dn = dock.len();
+    let mut dp = 0;
+    while dp < dn {
+        let q = (dp + 1) % dn;
+        let a = m.v(dock[dp]);
+        let b = m.v(dock[q]);
+        m.tri(dc, a, b, 34);
+        dp = dp + 1;
+    }
+
+    // 7. Dynamic Island
+    let island = rrect_at(0.0, h / 2.0 - 13.5, 26.0, 8.6, 4.3, 28, dz + 0.05);
+    let ic = m.v([0.0, h / 2.0 - 13.5, dz + 0.05]);
+    let n = island.len();
+    let mut p = 0;
+    while p < n {
+        let q = (p + 1) % n;
+        let a = m.v(island[p]);
+        let b = m.v(island[q]);
+        m.tri(ic, a, b, 4);
+        p = p + 1;
+    }
+
+    // 8. площадка камер на тыле
+    let px = -(w / 2.0) + 28.0;
+    let py = h / 2.0 - 28.0;
+    let plate = rrect_at(px, py, 44.0, 44.0, 13.0, seg, zb - 0.02);
+    cap(m, &plate, false, 2);
+    let plate_top = rrect_at(px, py, 44.0, 44.0, 13.0, seg, zb - 1.25);
+    loft(m, &plate, &plate_top, 2);
+    let rim_out = rrect_at(px, py, 46.0, 46.0, 14.0, seg, zb - 1.25);
+    annulus(m, &plate_top, &rim_out, false, 7);
+    let plate_top2 = rrect_at(px, py, 44.0, 44.0, 13.0, seg, zb - 1.26);
+    cap(m, &plate_top2, false, 2);
+
+    // 9-10. камера, вспышка, LiDAR, MagSafe: строим в +Z и зеркалим на тыл
+    let v0 = m.pos.len();
+    let f0 = m.faces.len();
+    let zl = d / 2.0 + 1.25; // 5.375
+    lens(m, px, py + 11.0, zl, 9.6, 7.2, 1.35, 72, 7, 5);
+    lens(m, px - 11.0, py - 7.5, zl, 9.6, 7.2, 1.35, 72, 7, 5);
+    lens(m, px + 11.0, py - 7.5, zl, 9.6, 7.2, 1.35, 72, 7, 5);
+    cyl(m, px + 12.5, py + 12.0, zl - 0.2, zl + 0.35, 2.0, 32, 6);
+    cyl(m, px - 12.5, py + 12.0, zl - 0.2, zl + 0.25, 1.6, 32, 4);
+    cyl(m, px, py - 18.5, zl - 0.2, zl + 0.15, 1.25, 24, 4);
+    // MagSafe-кольцо на тыле
+    let ring_in = circle_pts(0.0, 0.0, 27.0, 96, d / 2.0 + 0.035);
+    let ring_out = circle_pts(0.0, 0.0, 28.4, 96, d / 2.0 + 0.035);
+    annulus(m, &ring_in, &ring_out, true, 7);
+    mirror_z(m, v0, f0);
+
+    // 11. кнопки на торцах
+    let bx = w / 2.0;
+    button(m, -bx - 0.25, 22.0, 16.0, 3.0, 0);
+    button(m, -bx - 0.25, 4.0, 16.0, 3.0, 0);
+    button(m, -bx - 0.25, 36.0, 7.0, 3.0, 0);
+    button(m, bx + 0.25, 16.0, 24.0, 3.0, 0);
+    button(m, bx + 0.25, -22.0, 9.0, 3.0, 0);
+
+    // 12. нижний торец: USB-C, динамики, микрофон
+    let yb = -h / 2.0 + 0.15;
+    usbc(m, 0.0, yb - 0.21, 0.0);
+    let mut s = 0;
+    while s < 6 {
+        bottom_hole(m, -12.5 - (s as f64) * 2.4, 0.0, 0.55, yb - 0.21, 14, 4);
+        bottom_hole(m, 12.5 + (s as f64) * 2.4, 0.0, 0.55, yb - 0.21, 14, 4);
+        s = s + 1;
+    }
+    bottom_hole(m, -3.6, 0.0, 0.5, yb - 0.21, 14, 4);
+    bottom_hole(m, 3.6, 0.0, 0.5, yb - 0.21, 14, 4);
+}
+
+// отразить построенное в -Z и развернуть намотку (для деталей на тыльной стороне)
+fn mirror_z(m: &mut Mesh, v0: usize, f0: usize) {
+    let mut i = v0;
+    while i < m.pos.len() {
+        m.pos[i][2] = -m.pos[i][2];
+        i = i + 1;
+    }
+    let mut f = f0;
+    while f < m.faces.len() {
+        let t = m.faces[f];
+        m.faces[f] = [t[0], t[2], t[1]];
+        f = f + 1;
+    }
+}
+
+fn rrect_at(cx: f64, cy: f64, w: f64, h: f64, r: f64, seg: usize, z: f64) -> Vec<[f64; 3]> {
+    let base = rrect(w, h, r, seg, 0.0, z);
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    for p in &base {
+        out.push([p[0] + cx, p[1] + cy, p[2]]);
+    }
+    out
+}
+
+// боковая кнопка: тонкая пластина, прижатая к торцу
+fn button(m: &mut Mesh, x: f64, y: f64, len: f64, depth: f64, mat: u32) {
+    let seg = 10;
+    let z0 = -depth;
+    let z1 = depth;
+    // кнопка как скруглённый «кирпич» вокруг (x,y,0), вытянутый по Y
+    let lo = rrect_at(x, y, 1.6, len, 0.8, seg, z0);
+    let hi = rrect_at(x, y, 2.1, len + 0.3, 1.0, seg, 0.0);
+    let hi2 = rrect_at(x, y, 1.6, len, 0.8, seg, z1);
+    loft(m, &lo, &hi, mat);
+    loft(m, &hi, &hi2, mat);
+    cap(m, &lo, false, mat);
+    cap(m, &hi2, true, mat);
+}
+
+fn usbc(m: &mut Mesh, cx: f64, y_face: f64, _z: f64) {
+    // овальный разъём: контур в плоскости XZ, заглушка смотрит вниз (-Y)
+    let oval = rrect_at(0.0, 0.0, 9.4, 3.2, 1.6, 20, 0.0);
+    let mut pts: Vec<[f64; 3]> = Vec::new();
+    for p in &oval {
+        pts.push([cx + p[0], y_face, p[1]]);
+    }
+    let c = [cx, y_face, 0.0];
+    let ci = m.v(c);
+    let n = pts.len();
+    let mut i = 0;
+    while i < n {
+        let j = (i + 1) % n;
+        let a = m.v(pts[i]);
+        let b = m.v(pts[j]);
+        m.tri(ci, b, a, 4);
+        i = i + 1;
+    }
+}
+
+// отверстие динамика/микрофона на нижнем торце
+fn bottom_hole(m: &mut Mesh, x: f64, z: f64, r: f64, y_face: f64, seg: usize, mat: u32) {
+    let mut pts: Vec<[f64; 3]> = Vec::new();
+    let mut i = 0;
+    while i < seg {
+        let ang = 2.0 * 3.14159265358979323846 * (i as f64) / (seg as f64);
+        pts.push([x + r * ang.cos(), y_face, z + r * ang.sin()]);
+        i = i + 1;
+    }
+    let ci = m.v([x, y_face, z]);
+    let n = pts.len();
+    let mut k = 0;
+    while k < n {
+        let j = (k + 1) % n;
+        let a = m.v(pts[k]);
+        let b = m.v(pts[j]);
+        m.tri(ci, b, a, mat);
+        k = k + 1;
+    }
+}
+
+fn main() {
+    let mut m = Mesh::new();
+    build_phone(&mut m);
+    let palette_mats = palette();
+    println!("вершин: {}, треугольников: {}", m.pos.len(), m.faces.len());
+    println!("материалов: {}", palette_mats.len());
+
+    // пишем GLB
+    glb_write(&m, &palette_mats, "iphone18.glb");
+}
+
+// ---------------------------------------------------------------- GLB
+
+fn push_u32(b: &mut Vec<u8>, x: u32) {
+    b.push((x & 0xff) as u8);
+    b.push(((x >> 8) & 0xff) as u8);
+    b.push(((x >> 16) & 0xff) as u8);
+    b.push(((x >> 24) & 0xff) as u8);
+}
+
+fn push_f32(b: &mut Vec<u8>, x: f64) {
+    let bits = (x as f32).to_bits();
+    push_u32(b, bits);
+}
+
+fn pad4(b: &mut Vec<u8>) {
+    while b.len() % 4 != 0 {
+        b.push(0);
+    }
+}
+
+fn num(x: f64) -> String {
+    let s = format!("{:.6}", x);
+    // убрать хвостовые нули
+    let mut t = s.clone();
+    while t.ends_with('0') {
+        t.pop();
+    }
+    if t.ends_with('.') {
+        t.push('0');
+    }
+    t
+}
+
+#[unconfined]
+fn glb_write(m: &Mesh, mats: &Vec<Mat>, path: &str) {
+    let scale = 0.001; // мм -> м
+    let nv = m.pos.len();
+    let nf = m.faces.len();
+
+    // нормали: сглаженные
+    let mut nrm: Vec<[f64; 3]> = Vec::new();
+    let mut i = 0;
+    while i < nv {
+        nrm.push([0.0, 0.0, 0.0]);
+        i = i + 1;
+    }
+    let mut f = 0;
+    while f < nf {
+        let t = m.faces[f];
+        let p = m.pos[t[0] as usize];
+        let q = m.pos[t[1] as usize];
+        let r = m.pos[t[2] as usize];
+        let e1 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+        let e2 = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+        let n = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        let mut k = 0;
+        while k < 3 {
+            let vi = t[k] as usize;
+            nrm[vi] = [nrm[vi][0] + n[0], nrm[vi][1] + n[1], nrm[vi][2] + n[2]];
+            k = k + 1;
+        }
+        f = f + 1;
+    }
+    let mut v = 0;
+    while v < nv {
+        let n = nrm[v];
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if l > 0.0 {
+            nrm[v] = [n[0] / l, n[1] / l, n[2] / l];
+        } else {
+            nrm[v] = [0.0, 0.0, 1.0];
+        }
+        v = v + 1;
+    }
+
+    // индексы по материалам
+    let nmats = mats.len();
+    let mut count: Vec<usize> = Vec::new();
+    let mut s = 0;
+    while s < nmats {
+        count.push(0);
+        s = s + 1;
+    }
+    let mut f2 = 0;
+    while f2 < nf {
+        let mi = m.mats[f2] as usize;
+        count[mi] = count[mi] + 1;
+        f2 = f2 + 1;
+    }
+
+    // бинарный буфер: позиции, нормали, затем индексы по материалам
+    let mut bin: Vec<u8> = Vec::new();
+    let mut bv: Vec<[usize; 2]> = Vec::new(); // (offset, length)
+    let pos_off = bin.len();
+    let mut p = 0;
+    while p < nv {
+        push_f32(&mut bin, m.pos[p][0] * scale);
+        push_f32(&mut bin, m.pos[p][1] * scale);
+        push_f32(&mut bin, m.pos[p][2] * scale);
+        p = p + 1;
+    }
+    bv.push([pos_off, bin.len() - pos_off]);
+    pad4(&mut bin);
+    let nrm_off = bin.len();
+    let mut q = 0;
+    while q < nv {
+        push_f32(&mut bin, nrm[q][0]);
+        push_f32(&mut bin, nrm[q][1]);
+        push_f32(&mut bin, nrm[q][2]);
+        q = q + 1;
+    }
+    bv.push([nrm_off, bin.len() - nrm_off]);
+    pad4(&mut bin);
+
+    let mut idx_offsets: Vec<usize> = Vec::new();
+    let mut idx_counts: Vec<usize> = Vec::new();
+    let mut mat_index = 0;
+    while mat_index < nmats {
+        if count[mat_index] == 0 {
+            idx_offsets.push(0);
+            idx_counts.push(0);
+            mat_index = mat_index + 1;
+            continue;
+        }
+        let off = bin.len();
+        let mut ff = 0;
+        while ff < nf {
+            if (m.mats[ff] as usize) == mat_index {
+                let t = m.faces[ff];
+                push_u32(&mut bin, t[0]);
+                push_u32(&mut bin, t[1]);
+                push_u32(&mut bin, t[2]);
+            }
+            ff = ff + 1;
+        }
+        idx_offsets.push(off);
+        idx_counts.push(count[mat_index] * 3);
+        pad4(&mut bin);
+        mat_index = mat_index + 1;
+    }
+
+    // bbox
+    let mut mn = [1.0e9, 1.0e9, 1.0e9];
+    let mut mx = [-1.0e9, -1.0e9, -1.0e9];
+    let mut b = 0;
+    while b < nv {
+        let pp = m.pos[b];
+        let mut k = 0;
+        while k < 3 {
+            if pp[k] * scale < mn[k] { mn[k] = pp[k] * scale; }
+            if pp[k] * scale > mx[k] { mx[k] = pp[k] * scale; }
+            k = k + 1;
+        }
+        b = b + 1;
+    }
+
+    // JSON
+    let mut js = String::new();
+    js.push_str("{\"asset\":{\"version\":\"2.0\",\"generator\":\"Rattle model.rt\"},");
+    js.push_str("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],");
+    js.push_str("\"nodes\":[{\"mesh\":0,\"name\":\"iPhone 18 Pro Max\"}],");
+
+    js.push_str("\"materials\":[");
+    let mut mi = 0;
+    while mi < nmats {
+        let mt = &mats[mi];
+        if mi > 0 { js.push(','); }
+        js.push_str(&format!(
+            "{{\"name\":\"{}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},{}],\"metallicFactor\":{},\"roughnessFactor\":{}}}",
+            mt.name, num(mt.color[0]), num(mt.color[1]), num(mt.color[2]), num(mt.color[3]), num(mt.metallic), num(mt.rough)
+        ));
+        if mt.emissive > 0.0 {
+            js.push_str(&format!(",\"emissiveFactor\":[{},{},{}]",
+                num(mt.color[0] * mt.emissive), num(mt.color[1] * mt.emissive), num(mt.color[2] * mt.emissive)));
+        }
+        js.push('}');
+        mi = mi + 1;
+    }
+    js.push_str("],");
+
+    // bufferViews
+    js.push_str("\"bufferViews\":[");
+    js.push_str(&format!("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}},", bv[0][0], bv[0][1]));
+    js.push_str(&format!("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}}", bv[1][0], bv[1][1]));
+    let mut bi = 0;
+    while bi < nmats {
+        if idx_counts[bi] > 0 {
+            js.push_str(&format!(",{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34963}}", idx_offsets[bi], idx_counts[bi] * 4));
+        }
+        bi = bi + 1;
+    }
+    js.push_str("],");
+
+    // accessors
+    js.push_str("\"accessors\":[");
+    js.push_str(&format!(
+        "{{\"bufferView\":0,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\",\"min\":[{},{},{}],\"max\":[{},{},{}]}}",
+        nv, num(mn[0]), num(mn[1]), num(mn[2]), num(mx[0]), num(mx[1]), num(mx[2])
+    ));
+    js.push_str(&format!(",{{\"bufferView\":1,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}}", nv));
+    let mut ai = 0;
+    let mut view = 2;
+    let mut acc_of_mat: Vec<usize> = Vec::new();
+    acc_of_mat.clear();
+    let mut t = 0;
+    while t < nmats {
+        acc_of_mat.push(0);
+        t = t + 1;
+    }
+    while ai < nmats {
+        if idx_counts[ai] > 0 {
+            js.push_str(&format!(
+                ",{{\"bufferView\":{},\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}",
+                view, idx_counts[ai]
+            ));
+            acc_of_mat[ai] = 2 + view - 2;
+            view = view + 1;
+        }
+        ai = ai + 1;
+    }
+    js.push_str("],");
+
+    // primitives
+    js.push_str("\"meshes\":[{\"name\":\"iPhone 18 Pro Max\",\"primitives\":[");
+    let mut pr = 0;
+    let mut first = true;
+    while pr < nmats {
+        if idx_counts[pr] > 0 {
+            if !first { js.push(','); }
+            first = false;
+            js.push_str(&format!(
+                "{{\"attributes\":{{\"POSITION\":0,\"NORMAL\":1}},\"indices\":{},\"material\":{},\"mode\":4}}",
+                acc_of_mat[pr], pr
+            ));
+        }
+        pr = pr + 1;
+    }
+    js.push_str("]}],");
+
+    js.push_str(&format!("\"buffers\":[{{\"byteLength\":{}}}]", bin.len()));
+    js.push('}');
+
+    // сборка контейнера
+    let mut json_bytes: Vec<u8> = Vec::new();
+    for ch in js.bytes() {
+        json_bytes.push(ch);
+    }
+    while json_bytes.len() % 4 != 0 {
+        json_bytes.push(32);
+    }
+
+    let mut out: Vec<u8> = Vec::new();
+    push_u32(&mut out, 0x46546c67); // "glTF"
+    push_u32(&mut out, 2);
+    let total = 12 + 8 + json_bytes.len() + 8 + bin.len();
+    push_u32(&mut out, total as u32);
+    push_u32(&mut out, json_bytes.len() as u32);
+    push_u32(&mut out, 0x4e4f534a); // "JSON"
+    for by in &json_bytes {
+        out.push(*by);
+    }
+    push_u32(&mut out, bin.len() as u32);
+    push_u32(&mut out, 0x004e4942); // "BIN"
+    for by in &bin {
+        out.push(*by);
+    }
+
+    std::fs::write(path, &out).unwrap();
+    println!("GLB: {} байт, вершин {}, треугольников {}", out.len(), nv, nf);
+}

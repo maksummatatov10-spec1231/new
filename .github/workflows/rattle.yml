@@ -538,15 +538,20 @@ jobs:
           set -euo pipefail
           mkdir -p out
           shopt -s nullglob
-          files=(examples/rattle-slides/slide*.svg)
+          files=(examples/rattle-slides/slide*.svg examples/rattle-iphone/slide*.svg)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::нет slide*.svg"; exit 1; }
           for f in "${files[@]}"; do
+            dir="$(basename "$(dirname "$f")")"
             n="$(basename "$f" .svg)"
-            rsvg-convert -w 1280 -h 720 "$f" -o "out/${n}.png"
-            echo "out/${n}.png $(du -h "out/${n}.png" | cut -f1)"
+            rsvg-convert -w 1280 -h 720 "$f" -o "out/${dir}-${n}.png"
+            echo "out/${dir}-${n}.png $(du -h "out/${dir}-${n}.png" | cut -f1)"
           done
-          rsvg-convert -f pdf -o out/deck.pdf "${files[@]}"
+          rsvg-convert -f pdf -o out/deck.pdf examples/rattle-slides/slide*.svg
+          if compgen -G "examples/rattle-iphone/slide*.svg" >/dev/null; then
+            rsvg-convert -f pdf -o out/phone-deck.pdf examples/rattle-iphone/slide*.svg
+          fi
           cp examples/rattle-slides/deck.html out/ 2>/dev/null || true
+          cp examples/rattle-iphone/deck.html out/phone-deck.html 2>/dev/null || true
           ( cd out && tar czf slides.tar.gz *.png deck.pdf && sha256sum slides.tar.gz )
 
       - uses: actions/upload-artifact@v5

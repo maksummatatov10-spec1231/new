@@ -21,6 +21,7 @@
 | [`skills/`](skills) | Официальные Agent Skills `rattle` и `antt` из `anthropics/rattle` (+ копия в `.claude/skills`) |
 | [`examples/rattle-demo`](examples/rattle-demo) | Рабочие проекты на Rattle: hello, Vec/итераторы/строки/match, 3D-рендер; `build.sh` для сборки |
 | [`examples/rattle-3d`](examples/rattle-3d) | **3D-модель**: тор → `torus.obj` + `torus.stl` (9216 треугольников, watertight) и превью |
+| [`examples/rattle-iphone`](examples/rattle-iphone) | **3D-модель iPhone 18 Pro Max**: `iphone18.glb` (27 366 вершин, 13 656 треугольников, 35 PBR-материалов) + 4 контрольных рендера + презентация из 4 слайдов |
 | [`examples/rattle-slides`](examples/rattle-slides) | **Презентация**: генератор 6 слайдов 1280×720 (SVG + интерактивный `deck.html` + `deck.pdf`) |
 | [`examples/rattle-iuse`](examples/rattle-iuse) | Свой бинарь + сторонний крейт из экосистемы (`PraxisGrove/rattle-dsu`) без Bazel |
 | [`examples/rattle-ray`](examples/rattle-ray) | Трассировщик лучей на Rattle и отрендеренная картинка |
@@ -76,7 +77,9 @@ Bazelisk в PATH под именем `bazel`. Готовых бинарнико�
 |---|---|
 | 3D-модель | `torus.obj` / `torus.stl`: 4608 вершин, 9216 треугольников, watertight (13 824 ребра, каждое в 2 треугольниках) |
 | 3D-рендер | `examples/rattle-ray/rattle-ray.png` — трассировка лучей, 480×320, 21 мс |
+| 3D-модель | iPhone 18 Pro Max в GLB: 27 366 вершин, 13 656 треугольников, 35 материалов, 4 ракурса-скриншота — [`examples/rattle-iphone`](examples/rattle-iphone) |
 | Презентация | 6 слайдов 1280×720: векторный SVG, интерактивный HTML, PDF — [`examples/rattle-slides/rendered`](examples/rattle-slides/rendered) |
+| `.blend` | **не поддерживается**: Rattle пишет GLB/OBJ/STL, формат Blender не производит ни один крейт экосистемы |
 | Сторонняя библиотека | `rattle-dsu` (union-find) собрана вместе со своим приложением за 27 мс |
 | Доказательства | AnTT принимает 280 деклараций `Nat.antt` и отвергает ложное `zero ≡ suc zero` |
 

@@ -1,0 +1,234 @@
+#![targets("x86_64-linux")]
+
+// Презентация про 3D-модель iPhone 18 Pro Max — тоже на Rattle.
+// Пишет 4 SVG-слайда 1280x720 + самодостаточный deck.html (без библиотек).
+// Вся графика — векторная, рисуется строками; растр/PDF делает CI (rsvg-convert).
+
+#[derive(Drop)]
+struct Deck {
+    slides: Vec<String>,
+}
+
+fn esc(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.chars() {
+        match ch {
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '&' => out.push_str("&amp;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn text(x: usize, y: usize, size: usize, fill: &str, weight: &str, body: &str) -> String {
+    format!(
+        "<text x=\"{}\" y=\"{}\" font-family=\"DejaVu Sans, Helvetica, Arial, sans-serif\" font-size=\"{}\" font-weight=\"{}\" fill=\"{}\">{}</text>",
+        x, y, size, weight, fill, esc(body)
+    )
+}
+
+fn rbox(x: usize, y: usize, w: usize, h: usize, r: usize, fill: &str, stroke: &str, sw: usize) -> String {
+    format!(
+        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"/>",
+        x, y, w, h, r, fill, stroke, sw
+    )
+}
+
+fn circle(cx: usize, cy: usize, r: usize, fill: &str, stroke: &str, sw: usize) -> String {
+    format!(
+        "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"/>",
+        cx, cy, r, fill, stroke, sw
+    )
+}
+
+// --- векторный портрет телефона: лицевая сторона -------------------------
+fn art_front(x0: usize, y0: usize) -> String {
+    let mut s = String::new();
+    s.push_str(&format!("<g transform=\"translate({},{})\">", x0, y0));
+    s.push_str(&rbox(0, 0, 300, 600, 48, "#8e97a8", "#c9d1de", 2));
+    s.push_str(&rbox(8, 8, 284, 584, 42, "#10131c", "#000000", 1));
+    s.push_str("<defs><linearGradient id=\"wg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">");
+    s.push_str("<stop offset=\"0\" stop-color=\"#123a86\"/><stop offset=\"0.55\" stop-color=\"#5a2a8c\"/><stop offset=\"1\" stop-color=\"#b0308a\"/></linearGradient></defs>");
+    s.push_str(&rbox(22, 22, 256, 556, 34, "url(#wg)", "none", 0));
+    s.push_str(&rbox(116, 40, 68, 20, 10, "#05060a", "none", 0));
+    let colors = ["#ff9f45", "#5ad1a0", "#4fb6ff", "#e46a8a", "#c9a24a", "#7f6bff"];
+    let mut row = 0;
+    while row < 3 {
+        let mut col = 0;
+        while col < 4 {
+            let ix = 40 + col * 62;
+            let iy = 96 + row * 62;
+            s.push_str(&rbox(ix, iy, 46, 46, 12, colors[(row * 4 + col) % 6], "none", 0));
+            col = col + 1;
+        }
+        row = row + 1;
+    }
+    s.push_str(&rbox(44, 522, 212, 40, 20, "#0a0c12", "none", 0));
+    s.push_str(&text(30, 592, 16, "#6b7689", "400", "Rattle → GLB"));
+    s.push_str("</g>");
+    s
+}
+
+// --- векторный портрет телефона: камера/тыл ------------------------------
+fn art_back(x0: usize, y0: usize) -> String {
+    let mut s = String::new();
+    s.push_str(&format!("<g transform=\"translate({},{})\">", x0, y0));
+    s.push_str(&rbox(0, 0, 300, 600, 48, "#8e97a8", "#c9d1de", 2));
+    s.push_str(&rbox(8, 8, 284, 584, 42, "#232a3c", "none", 0));
+    // площадка камеры
+    s.push_str(&rbox(30, 24, 150, 150, 40, "#2c3446", "#9aa4b6", 1));
+    // три объектива + кольца
+    s.push_str(&circle(80, 74, 30, "#14171f", "#d7dce6", 4));
+    s.push_str(&circle(80, 74, 16, "#0a0b10", "#7f8b9e", 2));
+    s.push_str(&circle(52, 122, 30, "#14171f", "#d7dce6", 4));
+    s.push_str(&circle(52, 122, 16, "#0a0b10", "#7f8b9e", 2));
+    s.push_str(&circle(108, 122, 30, "#14171f", "#d7dce6", 4));
+    s.push_str(&circle(108, 122, 16, "#0a0b10", "#7f8b9e", 2));
+    s.push_str(&circle(140, 52, 9, "#f0e6c8", "#8d8468", 1));
+    // MagSafe
+    s.push_str(&circle(150, 360, 96, "none", "#7d8798", 3));
+    s.push_str(&text(96, 366, 18, "#9aa4b6", "600", "MagSafe"));
+    // кнопки
+    s.push_str(&rbox(0, 150, 8, 52, 3, "#b9c2d0", "none", 0));
+    s.push_str(&rbox(0, 214, 8, 34, 3, "#b9c2d0", "none", 0));
+    s.push_str(&rbox(298, 168, 6, 70, 3, "#b9c2d0", "none", 0));
+    s.push_str("</g>");
+    s
+}
+
+fn slide(title: &str, lines: &[&str], art: &str, index: usize, total: usize) -> String {
+    let mut s = String::new();
+    s.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    s.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\">");
+    s.push_str("<rect width=\"1280\" height=\"720\" fill=\"#0d1119\"/>");
+    s.push_str("<rect x=\"0\" y=\"0\" width=\"1280\" height=\"8\" fill=\"#4fb6ff\"/>");
+    s.push_str("<circle cx=\"1180\" cy=\"120\" r=\"220\" fill=\"#4fb6ff\" opacity=\"0.07\"/>");
+    s.push_str(&text(70, 132, 52, "#f4f6fb", "700", title));
+    s.push_str("<rect x=\"70\" y=\"156\" width=\"150\" height=\"5\" fill=\"#4fb6ff\"/>");
+    let mut y = 226;
+    for line in lines {
+        if line.starts_with('#') {
+            s.push_str(&text(70, y, 32, "#8fd3ff", "600", &line[1..]));
+            y = y + 46;
+        } else if line.starts_with('>') {
+            s.push_str(&text(94, y, 25, "#aab4c6", "400", &line[1..]));
+            y = y + 38;
+        } else {
+            s.push_str(&text(70, y, 27, "#d6dbe8", "400", line));
+            y = y + 44;
+        }
+    }
+    s.push_str(art);
+    s.push_str(&text(70, 690, 20, "#5f6a7d", "400", "iPhone 18 Pro Max · 3D-модель сгенерирована на Rattle (model.rt → iphone18.glb)"));
+    s.push_str(&text(1180, 690, 20, "#5f6a7d", "400", &format!("{}/{}", index, total)));
+    s.push_str("</svg>\n");
+    s
+}
+
+#[unconfined]
+fn main() {
+    let mut d = Deck { slides: Vec::new() };
+
+    d.slides.push(slide(
+        "iPhone 18 Pro Max, собранный кодом",
+        &[
+            ">27 366 вершин · 13 656 треугольников · 35 PBR-материалов",
+            ">габариты 77.6 × 163.4 × 8.25 мм, скругление корпуса r = 11.5",
+            ">один файл: iphone18.glb, 834 КБ, glTF 2.0",
+            "",
+            "#Всё построено на Rattle",
+            ">ни одного внешнего 3D-редактора и ни одной библиотеки",
+            ">свой райтер GLB: JSON-чанк + BIN-чанк, выравнивание по 4 байта",
+        ],
+        &art_front(900, 70),
+        1,
+        4,
+    ));
+
+    d.slides.push(slide(
+        "Что внутри модели",
+        &[
+            "#Корпус и стёкла",
+            ">лофт скруглённых контуров с фаской 0.75 мм, заднее стекло, стекло экрана",
+            "#Камера",
+            ">площадка 44 × 44 с металлическим ободком, 3 объектива (72 сегмента)",
+            ">кольцо + линза + стекло, вспышка и LiDAR",
+            "#Дисплей",
+            ">Dynamic Island, градиентные обои из 18 полос, 12 иконок, док-бар",
+            "#Мелочи",
+            ">5 кнопок на торцах, USB-C 9.4 × 3.2 мм, 14 отверстий динамиков, MagSafe",
+        ],
+        &art_back(900, 60),
+        2,
+        4,
+    ));
+
+    d.slides.push(slide(
+        "Пайплайн: код → GLB → скриншоты",
+        &[
+            "#1. model.rt",
+            ">параметрическая геометрия: slab, loft, lens, annulus, cyl, rrect",
+            "#2. Сборка",
+            ">rattle build --unproved → запуск за 8 мс → iphone18.glb",
+            "#3. Проверка",
+            ">парсер GLB: чанки, accessor'ы, bbox 78.8 × 163.4 × 10.0 мм",
+            "#4. Скриншоты",
+            ">tools/render-glb.py: z-buffer, Блинн-Фонг, 2× сглаживание",
+            ">4 ракурса: лицо, тыл, торец, низ (USB-C и динамики)",
+        ],
+        "",
+        3,
+        4,
+    ));
+
+    d.slides.push(slide(
+        "Можно ли на Rattle сделать .blend?",
+        &[
+            "#Нет — формат .blend не пишется",
+            ">в экосистеме (1849 проектов) нет крейта для формата Blender",
+            ">единственный «blender»-проект: 0★, Windows, читает текстовые сцены",
+            "",
+            "#Что Rattle умеет вместо этого",
+            ">GLB / glTF 2.0 — этот файл открывается в Blender, Godot, Unity, Web",
+            ">OBJ и STL — примеры rattle-3d/torus.obj и torus.stl",
+            ">свои рендереры: bob (path tracing), ratshade, andrewframes",
+            "",
+            "#Про «в 10 раз быстрее Blender»",
+            ">честно: непроверяемо. Бенчмарков Rattle-рендереров против Cycles нет,",
+            ">а сборка шейдера здесь занимает миллисекунды — это про компиляцию,",
+            ">не про трассировку. Итог: .blend — нет, GLB — да.",
+        ],
+        "",
+        4,
+        4,
+    ));
+
+    let total = d.slides.len();
+    let mut html = String::new();
+    html.push_str("<!DOCTYPE html><html lang=\"ru\"><head><meta charset=\"utf-8\">");
+    html.push_str("<title>iPhone 18 Pro Max на Rattle</title><style>");
+    html.push_str("body{margin:0;background:#07090d;font-family:system-ui,sans-serif;color:#d6dbe8}");
+    html.push_str(".s{width:min(96vw,1280px);margin:24px auto;border-radius:14px;overflow:hidden;box-shadow:0 12px 40px #000a}");
+    html.push_str("img{display:block;width:100%}h1{font-size:20px;margin:28px 3vw 0;color:#8fd3ff}");
+    html.push_str("</style></head><body><h1>iPhone 18 Pro Max — презентация, сгенерированная на Rattle</h1>");
+    let mut n = 0;
+    while n < total {
+        html.push_str(&format!(
+            "<div class=\"s\"><img src=\"slide{}.svg\" alt=\"слайд {}\"></div>",
+            n + 1, n + 1
+        ));
+        n = n + 1;
+    }
+    html.push_str("</body></html>");
+    std::fs::write("deck.html", html.as_bytes()).unwrap();
+
+    let mut n2 = 0;
+    while n2 < total {
+        let path = format!("slide{}.svg", n2 + 1);
+        std::fs::write(&path, d.slides[n2].as_bytes()).unwrap();
+        println!("{}: {} байт", path, d.slides[n2].len());
+        n2 = n2 + 1;
+    }
+}
