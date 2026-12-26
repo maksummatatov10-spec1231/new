@@ -11,6 +11,11 @@
 | **AnTT** (доказатель) | **собран, скачан, запущен, проверяет доказательства** | `third_party/rattle/antt-*/bin/antt` |
 | **Компилятор `rattle`** | **установлен** (неофициальная предсборка 111 МБ, upstream `3237c14`), собирает программы за 12–21 мс | `third_party/rattle/rattle/bin/rattle` |
 | Примеры проектов | hello, std-фичи (Vec/итераторы/строки/match), 3D-рендер в PNG | [`examples/rattle-demo`](../../examples/rattle-demo), [`examples/rattle-ray`](../../examples/rattle-ray) |
+| **3D-модель** | тор → `torus.obj` + `torus.stl`, watertight, + превью | [`examples/rattle-3d`](../../examples/rattle-3d) |
+| **Презентация** | 6 слайдов 1280×720: SVG, HTML, PDF | [`examples/rattle-slides`](../../examples/rattle-slides) |
+| **Сторонний крейт** | `PraxisGrove/rattle-dsu` собран вместе с приложением (27 мс) | [`examples/rattle-iuse`](../../examples/rattle-iuse) |
+| Agent Skills | официальные `rattle` и `antt` | [`skills/`](../../skills), `.claude/skills/` |
+| Каталог экосистемы | 1849 проектов с разделами по 3D, медиа, документам | [`ECOSYSTEM.md`](ECOSYSTEM.md) |
 | Загрузка бинарей в обход блокировок сети | готово, проверено | ветка `rattle-binaries` + [`scripts/fetch-rattle-via-codeload.sh`](../../scripts/fetch-rattle-via-codeload.sh) |
 
 ## Откуда взялся компилятор

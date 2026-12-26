@@ -17,7 +17,12 @@
 | [`scripts/bootstrap-rattle-locally.sh`](scripts/bootstrap-rattle-locally.sh) | Локальная установка с проверкой требований (AVX2, 32 GiB RAM, 40 GB диска, bazel, rustup) |
 | [`scripts/fetch-rattle-artifact.sh`](scripts/fetch-rattle-artifact.sh) | Скачать уже собранный `rattle`/`antt` из артефактов CI через `gh` |
 | [`scripts/fetch-rattle-via-codeload.sh`](scripts/fetch-rattle-via-codeload.sh) | То же, но через `codeload.github.com` — работает в сетях, где артефакты и релизы заблокированы |
+| [`docs/rattle/ECOSYSTEM.md`](docs/rattle/ECOSYSTEM.md) | Каталог экосистемы: **1849 проектов** (808 крейтов, 326 приложений, 291 инструмент), разделы «3D и медиа», «презентации и документы», предсборки, обучение; машинный срез — [`ecosystem.json`](docs/rattle/ecosystem.json) |
+| [`skills/`](skills) | Официальные Agent Skills `rattle` и `antt` из `anthropics/rattle` (+ копия в `.claude/skills`) |
 | [`examples/rattle-demo`](examples/rattle-demo) | Рабочие проекты на Rattle: hello, Vec/итераторы/строки/match, 3D-рендер; `build.sh` для сборки |
+| [`examples/rattle-3d`](examples/rattle-3d) | **3D-модель**: тор → `torus.obj` + `torus.stl` (9216 треугольников, watertight) и превью |
+| [`examples/rattle-slides`](examples/rattle-slides) | **Презентация**: генератор 6 слайдов 1280×720 (SVG + интерактивный `deck.html` + `deck.pdf`) |
+| [`examples/rattle-iuse`](examples/rattle-iuse) | Свой бинарь + сторонний крейт из экосистемы (`PraxisGrove/rattle-dsu`) без Bazel |
 | [`examples/rattle-ray`](examples/rattle-ray) | Трассировщик лучей на Rattle и отрендеренная картинка |
 | [`examples/antt-demo`](examples/antt-demo) | Рабочее демо: AnTT отвергает ложное доказательство `zero ≡ suc zero` |
 
@@ -64,6 +69,16 @@ gh workflow run rattle.yml -f mode=antt -f publish_branch=true
 Требования полной сборки: x86-64 Linux + AVX2, ≥ 32 GiB RAM, ~10 GB диска,
 4–6 часов на 12 ядрах, `rustup` (тулчейн `nightly-2026-08-15`), `gcc`,
 Bazelisk в PATH под именем `bazel`. Готовых бинарников Anthropic не публикует.
+
+## Что уже сделано на Rattle
+
+| Проект | Результат |
+|---|---|
+| 3D-модель | `torus.obj` / `torus.stl`: 4608 вершин, 9216 треугольников, watertight (13 824 ребра, каждое в 2 треугольниках) |
+| 3D-рендер | `examples/rattle-ray/rattle-ray.png` — трассировка лучей, 480×320, 21 мс |
+| Презентация | 6 слайдов 1280×720: векторный SVG, интерактивный HTML, PDF — [`examples/rattle-slides/rendered`](examples/rattle-slides/rendered) |
+| Сторонняя библиотека | `rattle-dsu` (union-find) собрана вместе со своим приложением за 27 мс |
+| Доказательства | AnTT принимает 280 деклараций `Nat.antt` и отвергает ложное `zero ≡ suc zero` |
 
 ## Статус на 26.12.2026
 
