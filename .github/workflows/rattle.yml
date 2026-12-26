@@ -134,7 +134,7 @@ jobs:
   antt:
     name: AnTT (cargo build)
     needs: probe
-    if: ${{ !cancelled() && (env.RATTLE_MODE == 'antt' || env.RATTLE_MODE == 'all') }}
+    if: ${{ !cancelled() && (github.event.inputs.mode == 'antt' || github.event.inputs.mode == 'all') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -212,7 +212,7 @@ jobs:
   bootstrap:
     name: Rattle bootstrap (тяжёлая сборка)
     needs: probe
-    if: ${{ !cancelled() && (env.RATTLE_MODE == 'bootstrap' || env.RATTLE_MODE == 'all') }}
+    if: ${{ !cancelled() && (github.event.inputs.mode == 'bootstrap' || github.event.inputs.mode == 'all') }}
     runs-on: ${{ github.event.inputs.runner || 'ubuntu-latest-16-cores' }}
     timeout-minutes: 350
     steps:
