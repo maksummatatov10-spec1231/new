@@ -12,3 +12,8 @@
 .DS_Store
 __pycache__/
 node_modules/
+
+# Бинари примеров (пересобираются build.sh)
+/examples/rattle-iphone/model
+/examples/rattle-iphone/deck
+/examples/rattle-slides/deck

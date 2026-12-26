@@ -552,7 +552,7 @@ jobs:
           fi
           cp examples/rattle-slides/deck.html out/ 2>/dev/null || true
           cp examples/rattle-iphone/deck.html out/phone-deck.html 2>/dev/null || true
-          ( cd out && tar czf slides.tar.gz *.png deck.pdf && sha256sum slides.tar.gz )
+          ( cd out && tar czf slides.tar.gz *.png *.pdf && sha256sum slides.tar.gz )
 
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}

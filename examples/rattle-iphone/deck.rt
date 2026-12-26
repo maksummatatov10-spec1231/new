@@ -46,7 +46,7 @@ fn circle(cx: usize, cy: usize, r: usize, fill: &str, stroke: &str, sw: usize) -
 // --- векторный портрет телефона: лицевая сторона -------------------------
 fn art_front(x0: usize, y0: usize) -> String {
     let mut s = String::new();
-    s.push_str(&format!("<g transform=\"translate({},{})\">", x0, y0));
+    s.push_str(&format!("<g transform=\"translate({},{}) scale(0.86)\">", x0, y0));
     s.push_str(&rbox(0, 0, 300, 600, 48, "#8e97a8", "#c9d1de", 2));
     s.push_str(&rbox(8, 8, 284, 584, 42, "#10131c", "#000000", 1));
     s.push_str("<defs><linearGradient id=\"wg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">");
@@ -66,7 +66,7 @@ fn art_front(x0: usize, y0: usize) -> String {
         row = row + 1;
     }
     s.push_str(&rbox(44, 522, 212, 40, 20, "#0a0c12", "none", 0));
-    s.push_str(&text(30, 592, 16, "#6b7689", "400", "Rattle → GLB"));
+    s.push_str(&text(96, 604, 15, "#6b7689", "400", "Rattle → GLB"));
     s.push_str("</g>");
     s
 }
@@ -74,7 +74,7 @@ fn art_front(x0: usize, y0: usize) -> String {
 // --- векторный портрет телефона: камера/тыл ------------------------------
 fn art_back(x0: usize, y0: usize) -> String {
     let mut s = String::new();
-    s.push_str(&format!("<g transform=\"translate({},{})\">", x0, y0));
+    s.push_str(&format!("<g transform=\"translate({},{}) scale(0.86)\">", x0, y0));
     s.push_str(&rbox(0, 0, 300, 600, 48, "#8e97a8", "#c9d1de", 2));
     s.push_str(&rbox(8, 8, 284, 584, 42, "#232a3c", "none", 0));
     // площадка камеры
@@ -105,19 +105,23 @@ fn slide(title: &str, lines: &[&str], art: &str, index: usize, total: usize) -> 
     s.push_str("<rect width=\"1280\" height=\"720\" fill=\"#0d1119\"/>");
     s.push_str("<rect x=\"0\" y=\"0\" width=\"1280\" height=\"8\" fill=\"#4fb6ff\"/>");
     s.push_str("<circle cx=\"1180\" cy=\"120\" r=\"220\" fill=\"#4fb6ff\" opacity=\"0.07\"/>");
-    s.push_str(&text(70, 132, 52, "#f4f6fb", "700", title));
+    s.push_str(&text(70, 132, 46, "#f4f6fb", "700", title));
     s.push_str("<rect x=\"70\" y=\"156\" width=\"150\" height=\"5\" fill=\"#4fb6ff\"/>");
-    let mut y = 226;
+    let mut y = 218;
     for line in lines {
+        if line.is_empty() {
+            y = y + 18;
+            continue;
+        }
         if line.starts_with('#') {
-            s.push_str(&text(70, y, 32, "#8fd3ff", "600", &line[1..]));
-            y = y + 46;
+            s.push_str(&text(70, y, 28, "#8fd3ff", "600", &line[1..]));
+            y = y + 42;
         } else if line.starts_with('>') {
-            s.push_str(&text(94, y, 25, "#aab4c6", "400", &line[1..]));
-            y = y + 38;
+            s.push_str(&text(92, y, 21, "#aab4c6", "400", &line[1..]));
+            y = y + 33;
         } else {
-            s.push_str(&text(70, y, 27, "#d6dbe8", "400", line));
-            y = y + 44;
+            s.push_str(&text(70, y, 23, "#d6dbe8", "400", line));
+            y = y + 40;
         }
     }
     s.push_str(art);
@@ -142,7 +146,7 @@ fn main() {
             ">ни одного внешнего 3D-редактора и ни одной библиотеки",
             ">свой райтер GLB: JSON-чанк + BIN-чанк, выравнивание по 4 байта",
         ],
-        &art_front(900, 70),
+        &art_front(980, 80),
         1,
         4,
     ));
@@ -160,7 +164,7 @@ fn main() {
             "#Мелочи",
             ">5 кнопок на торцах, USB-C 9.4 × 3.2 мм, 14 отверстий динамиков, MagSafe",
         ],
-        &art_back(900, 60),
+        &art_back(980, 70),
         2,
         4,
     ));
@@ -187,18 +191,17 @@ fn main() {
         "Можно ли на Rattle сделать .blend?",
         &[
             "#Нет — формат .blend не пишется",
-            ">в экосистеме (1849 проектов) нет крейта для формата Blender",
-            ">единственный «blender»-проект: 0★, Windows, читает текстовые сцены",
+            ">в экосистеме (1849 проектов) нет крейта для Blender",
+            ">единственный «blender»-проект: 0★, Windows, текстовые сцены",
             "",
             "#Что Rattle умеет вместо этого",
-            ">GLB / glTF 2.0 — этот файл открывается в Blender, Godot, Unity, Web",
-            ">OBJ и STL — примеры rattle-3d/torus.obj и torus.stl",
+            ">GLB / glTF 2.0 — откроется в Blender, Godot, Unity, Web",
+            ">OBJ и STL — rattle-3d/torus.obj и torus.stl",
             ">свои рендереры: bob (path tracing), ratshade, andrewframes",
             "",
             "#Про «в 10 раз быстрее Blender»",
-            ">честно: непроверяемо. Бенчмарков Rattle-рендереров против Cycles нет,",
-            ">а сборка шейдера здесь занимает миллисекунды — это про компиляцию,",
-            ">не про трассировку. Итог: .blend — нет, GLB — да.",
+            ">честно: не подтверждено, бенчмарков против Cycles нет",
+            ">итог: .blend — нет, GLB — да",
         ],
         "",
         4,
