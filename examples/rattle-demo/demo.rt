@@ -1,0 +1,39 @@
+fn fib(n: u32) -> u64 {
+    let (mut a, mut b) = (0u64, 1u64);
+    let mut i = 0;
+    while i < n {
+        let t = a + b;
+        a = b;
+        b = t;
+        i = i + 1;
+    }
+    a
+}
+
+fn main() {
+    let words = vec!["rattle", "доказательство", "x86-64"];
+    let mut total = 0;
+    for w in &words {
+        total = total + w.len() as u64;
+    }
+    let joined = words.join(" | ");
+    println!("vec: {} элементов, сумма длин {}", words.len(), total);
+    println!("join: {}", joined);
+    println!("fib(90) = {}", fib(90));
+
+    let mut v: Vec<u64> = Vec::new();
+    let mut i = 0;
+    while i <= 10 {
+        v.push(i * i);
+        i = i + 1;
+    }
+    let sum: u64 = v.iter().fold(0, |acc, x| acc + *x);
+    println!("квадраты 0..=10: {:?}", v);
+    println!("их сумма = {}", sum);
+
+    match sum {
+        0 => println!("ноль"),
+        n if n > 300 => println!("много: {}", n),
+        n => println!("мало: {}", n),
+    }
+}
