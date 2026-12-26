@@ -1,0 +1,126 @@
+#![targets("x86_64-linux")]
+
+// Параметрическая 3D-модель: поверхность вращения (тор), экспорт в OBJ и ASCII STL.
+// Никаких библиотек — только std. Собирается компилятором rattle.
+
+fn fmt(x: f64) -> String {
+    // 6 знаков после точки, без экспоненты
+    let neg = x < 0.0;
+    let a = if neg { -x } else { x };
+    let scaled = (a * 1_000_000.0 + 0.5) as u64;
+    let ip = scaled / 1_000_000;
+    let fp = scaled % 1_000_000;
+    let mut frac = String::new();
+    let mut div = 100_000;
+    let mut f = fp;
+    while div > 0 {
+        frac.push(char::from_u32(48 + (f / div) as u32).unwrap());
+        f = f % div;
+        div = div / 10;
+    }
+    let mut out = String::new();
+    if neg && scaled != 0 { out.push('-'); }
+    out.push_str(&ip.to_string());
+    out.push('.');
+    out.push_str(&frac);
+    out
+}
+
+#[derive(Drop)]
+struct Mesh {
+    verts: Vec<[f64; 3]>,
+    faces: Vec<[u32; 3]>,
+}
+
+impl Mesh {
+    fn vertex(&mut self, x: f64, y: f64, z: f64) -> u32 {
+        self.verts.push([x, y, z]);
+        (self.verts.len() - 1) as u32
+    }
+    fn tri(&mut self, a: u32, b: u32, c: u32) {
+        self.faces.push([a, b, c]);
+    }
+}
+
+// Тор: R — радиус кольца, r — радиус трубки
+fn torus(major: f64, minor: f64, nu: usize, nv: usize) -> Mesh {
+    let mut m = Mesh { verts: Vec::new(), faces: Vec::new() };
+    let mut i = 0;
+    while i < nu {
+        let u = 6.283185307179586 * (i as f64) / (nu as f64);
+        let mut j = 0;
+        while j < nv {
+            let v = 6.283185307179586 * (j as f64) / (nv as f64);
+            let cx = (major + minor * v.cos()) * u.cos();
+            let cy = minor * v.sin();
+            let cz = (major + minor * v.cos()) * u.sin();
+            m.vertex(cx, cy, cz);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    let idx = |i: usize, j: usize| -> u32 { ((i % nu) * nv + (j % nv)) as u32 };
+    let mut i2 = 0;
+    while i2 < nu {
+        let mut j2 = 0;
+        while j2 < nv {
+            let a = idx(i2, j2);
+            let b = idx(i2 + 1, j2);
+            let c = idx(i2 + 1, j2 + 1);
+            let d = idx(i2, j2 + 1);
+            m.tri(a, b, c);
+            m.tri(a, c, d);
+            j2 = j2 + 1;
+        }
+        i2 = i2 + 1;
+    }
+    m
+}
+
+#[unconfined]
+fn main() {
+    let m = torus(1.0, 0.4, 96, 48);
+    println!("вершин: {}, треугольников: {}", m.verts.len(), m.faces.len());
+
+    // OBJ
+    let mut obj = String::from("# torus made by the Rattle compiler\n");
+    let mut i = 0;
+    while i < m.verts.len() {
+        let v = m.verts[i];
+        obj.push_str(&format!("v {} {} {}\n", fmt(v[0]), fmt(v[1]), fmt(v[2])));
+        i = i + 1;
+    }
+    let mut f = 0;
+    while f < m.faces.len() {
+        let t = m.faces[f];
+        obj.push_str(&format!("f {} {} {}\n", t[0] + 1, t[1] + 1, t[2] + 1));
+        f = f + 1;
+    }
+    std::fs::write("torus.obj", obj.as_bytes()).unwrap();
+
+    // ASCII STL
+    let mut stl = String::from("solid torus\n");
+    let mut k = 0;
+    while k < m.faces.len() {
+        let t = m.faces[k];
+        let p = m.verts[t[0] as usize];
+        let q = m.verts[t[1] as usize];
+        let r = m.verts[t[2] as usize];
+        let e1 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+        let e2 = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+        let nx = e1[1] * e2[2] - e1[2] * e2[1];
+        let ny = e1[2] * e2[0] - e1[0] * e2[2];
+        let nz = e1[0] * e2[1] - e1[1] * e2[0];
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        stl.push_str(&format!("  facet normal {} {} {}\n", fmt(nx / len), fmt(ny / len), fmt(nz / len)));
+        stl.push_str("    outer loop\n");
+        for v in [p, q, r] {
+            stl.push_str(&format!("      vertex {} {} {}\n", fmt(v[0]), fmt(v[1]), fmt(v[2])));
+        }
+        stl.push_str("    endloop\n  endfacet\n");
+        k = k + 1;
+    }
+    stl.push_str("endsolid torus\n");
+    std::fs::write("torus.stl", stl.as_bytes()).unwrap();
+    println!("записаны torus.obj и torus.stl");
+}

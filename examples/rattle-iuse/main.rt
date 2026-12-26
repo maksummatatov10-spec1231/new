@@ -1,0 +1,18 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use dsu::DisjointSet;
+
+fn main() {
+    // граф: 0-1, 2-3-4, 5 — три компоненты связности
+    let edges = [(0usize, 1usize), (2, 3), (3, 4), (1, 2)];
+    let mut dsu = DisjointSet::new(6);
+    for (a, b) in edges {
+        dsu.union(a, b);
+    }
+    println!("вершин: {}", dsu.len());
+    println!("компонент: {}", dsu.component_count());
+    println!("find(4) = {} , find(0) = {}", dsu.find(4), dsu.find(0));
+    println!("0 и 3 связаны: {}", dsu.find(0) == dsu.find(3));
+    println!("0 и 5 связаны: {}", dsu.find(0) == dsu.find(5));
+}

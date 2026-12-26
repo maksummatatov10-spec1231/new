@@ -1,0 +1,147 @@
+#![targets("x86_64-linux")]
+
+// Генератор презентации на Rattle: пишет SVG-слайды 1280x720 и самодостаточный HTML.
+// Без библиотек и без браузера: только std и строки.
+
+#[derive(Drop)]
+struct Deck {
+    slides: Vec<String>,
+    titles: Vec<String>,
+}
+
+#[derive(Drop)]
+struct Pad {
+    n: usize,
+}
+
+fn esc(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.chars() {
+        match ch {
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '&' => out.push_str("&amp;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn text(x: usize, y: usize, size: usize, fill: &str, weight: &str, body: &str) -> String {
+    format!(
+        "<text x=\"{}\" y=\"{}\" font-family=\"DejaVu Sans, Helvetica, Arial, sans-serif\" font-size=\"{}\" font-weight=\"{}\" fill=\"{}\">{}</text>",
+        x, y, size, weight, fill, esc(body)
+    )
+}
+
+fn slide(title: &str, lines: &[&str], index: usize, total: usize) -> String {
+    let mut s = String::new();
+    s.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    s.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\">");
+    s.push_str("<rect width=\"1280\" height=\"720\" fill=\"#0f1420\"/>");
+    s.push_str("<rect x=\"0\" y=\"0\" width=\"1280\" height=\"8\" fill=\"#c86a1e\"/>");
+    s.push_str("<circle cx=\"1150\" cy=\"90\" r=\"150\" fill=\"#c86a1e\" opacity=\"0.10\"/>");
+    s.push_str(&text(80, 190, 56, "#f4f6fb", "700", title));
+    s.push_str("<rect x=\"80\" y=\"215\" width=\"160\" height=\"5\" fill=\"#c86a1e\"/>");
+    let mut y = 290;
+    for line in lines {
+        if line.starts_with("#") {
+            s.push_str(&text(80, y, 34, "#ffb26b", "600", &line[1..]));
+        } else if line.starts_with(">") {
+            s.push_str(&text(120, y, 26, "#8fd3ff", "400", &line[1..]));
+        } else {
+            s.push_str(&text(80, y, 30, "#d6dbe8", "400", line));
+        }
+        y = y + 52;
+    }
+    s.push_str(&text(80, 672, 22, "#6b7689", "400", "Rattle: язык с доказательствами · собрано компилятором rattle"));
+    s.push_str(&text(1150, 672, 22, "#6b7689", "400", &format!("{}/{}", index, total)));
+    s.push_str("</svg>\n");
+    s
+}
+
+#[unconfined]
+fn main() {
+    let mut deck = Deck { slides: Vec::new(), titles: Vec::new() };
+    let total = 6;
+
+    let s1 = slide("Rattle", &[
+        "#Rust-подобный язык, где код несёт доказательство",
+        ">контракты requires / ensures проверяет доказатель AnTT",
+        ">проверка идёт до байтов x86-64",
+        ">Anthropic, 17.12.2026, Apache-2.0, research preview",
+    ], 1, total);
+    deck.slides.push(s1);
+    deck.titles.push(String::from("Rattle"));
+
+    let s2 = slide("Как выглядит контракт", &[
+        "#fn max(x: u8, y: u8) -> u8",
+        ">    ensures { result ≡ specs.larger x y }",
+        ">    { if x < y { y } else { x } }",
+        "#сборка падает, если доказательство не сходится",
+    ], 2, total);
+    deck.slides.push(s2);
+    deck.titles.push(String::from("Контракты"));
+
+    let s3 = slide("Экосистема", &[
+        "#1849 проектов в индексе safdafang/rattle-index",
+        ">808 крейтов · 326 приложений · 291 инструмент · 40 proof-lib",
+        ">3D: bob (4208 ★), sculta, FangEngine, cadrt, chess3d",
+        ">медиа: zerochrome, andrewframes, rattlefx, png-rattle",
+    ], 3, total);
+    deck.slides.push(s3);
+    deck.titles.push(String::from("Экосистема"));
+
+    let s4 = slide("Что собрано в этой песочнице", &[
+        "#AnTT: доказатель собран и проверяет доказательства",
+        ">Nat.antt: 280 деклараций принято; ложное zero ≡ suc zero отвергнуто",
+        "#компилятор rattle: сборка программы 12-27 мс",
+        ">3D-модель torus.stl: 9216 треугольников, watertight",
+    ], 4, total);
+    deck.slides.push(s4);
+    deck.titles.push(String::from("Здесь и сейчас"));
+
+    let s5 = slide("Что можно и чего нельзя", &[
+        "#Можно: CLI, парсеры, компрессия, крипто, игры (текст), 3D-рендер",
+        "#Можно: библиотеки из экосистемы — dsu, base64, json",
+        "#Нельзя: продакшн (нет аудита), веб-серверы, GUI, мобилки",
+        ">верификация требует Bazel и >= 16 GiB RAM",
+    ], 5, total);
+    deck.slides.push(s5);
+    deck.titles.push(String::from("Границы"));
+
+    let s6 = slide("Итог", &[
+        "#Язык установлен, проекты собираются и запускаются",
+        ">документация: docs/rattle/RATTLE.md, ECOSYSTEM.md, STATUS.md",
+        ">примеры: examples/rattle-demo, rattle-3d, rattle-slides",
+        ">скиллы агента: skills/rattle, skills/antt",
+    ], 6, total);
+    deck.slides.push(s6);
+    deck.titles.push(String::from("Итог"));
+
+    let mut html = String::new();
+    html.push_str("<!doctype html><meta charset=\"utf-8\"><title>Rattle: презентация</title>\n");
+    html.push_str("<style>html,body{margin:0;height:100%;background:#07090f;color:#d6dbe8;font-family:DejaVu Sans,Arial,sans-serif}body{display:flex;flex-direction:column;align-items:center;justify-content:center}.slide{display:none;width:min(96vw,1280px)}.slide.on{display:block}svg{width:100%;height:auto;border-radius:12px;box-shadow:0 20px 60px #0008}.bar{display:flex;gap:12px;align-items:center;margin-top:14px;font-size:14px;color:#6b7689}button{background:#c86a1e;border:0;color:#fff;padding:8px 16px;border-radius:8px;cursor:pointer}button:hover{background:#e07f31}</style>\n");
+    html.push_str("<body>\n");
+    let mut i = 0;
+    while i < deck.slides.len() {
+        let cls = if i == 0 { "slide on" } else { "slide" };
+        html.push_str(&format!("<div class=\"{}\" id=\"s{}\">{}</div>\n", cls, i + 1, deck.slides[i]));
+        i = i + 1;
+    }
+    html.push_str("<div class=\"bar\"><button onclick=\"go(-1)\">←</button><span id=\"n\">1</span>");
+    html.push_str(&format!("<span>/ {}</span><button onclick=\"go(1)\">→</button>", deck.slides.len()));
+    html.push_str("<span>· клавиши ← → или пробел · F — во весь экран</span></div>\n");
+    html.push_str("<script>let k=0;const S=[...document.querySelectorAll('.slide')];function show(){S.forEach((s,i)=>s.classList.toggle('on',i===k));document.getElementById('n').textContent=k+1}function go(d){k=Math.max(0,Math.min(S.length-1,k+d));show()}addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' ')go(1);if(e.key==='ArrowLeft')go(-1);if(e.key==='f')document.documentElement.requestFullscreen()})</script>\n");
+    html.push_str("</body>\n");
+
+    std::fs::write("deck.html", html.as_bytes()).unwrap();
+    let mut n = 0;
+    while n < deck.slides.len() {
+        let path = format!("slide{}.svg", n + 1);
+        std::fs::write(&path, deck.slides[n].as_bytes()).unwrap();
+        n = n + 1;
+    }
+    println!("слайдов: {}", deck.slides.len());
+    println!("записаны deck.html ({} байт) и slide1.svg", html.len());
+}
