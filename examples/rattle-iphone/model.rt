@@ -231,30 +231,30 @@ fn mat_name(i: u32) -> String {
 fn palette() -> Vec<Mat> {
     let mut p: Vec<Mat> = Vec::new();
     // 0 корпус — титан
-    p.push(Mat { name: String::from("frame-titanium"), color: [0.52, 0.53, 0.57, 1.0], metallic: 1.0, rough: 0.28, emissive: 0.0 });
+    p.push(Mat { name: String::from("frame-burgundy"), color: [0.62, 0.20, 0.21, 1.0], metallic: 1.0, rough: 0.16, emissive: 0.0 });
     // 1 заднее стекло
-    p.push(Mat { name: String::from("back-glass-blue"), color: [0.045, 0.07, 0.16, 1.0], metallic: 0.0, rough: 0.34, emissive: 0.0 });
+    p.push(Mat { name: String::from("back-glass-burgundy"), color: [0.150, 0.026, 0.042, 1.0], metallic: 0.0, rough: 0.34, emissive: 0.0 });
     // 2 площадка камер
-    p.push(Mat { name: String::from("camera-plateau"), color: [0.05, 0.08, 0.17, 1.0], metallic: 0.0, rough: 0.48, emissive: 0.0 });
+    p.push(Mat { name: String::from("camera-plateau"), color: [0.175, 0.032, 0.050, 1.0], metallic: 0.0, rough: 0.48, emissive: 0.0 });
     // 3 дисплей
     p.push(Mat { name: String::from("display"), color: [0.004, 0.004, 0.008, 1.0], metallic: 0.0, rough: 0.22, emissive: 0.0 });
     // 4 чёрный пластик (остров, разъёмы)
     p.push(Mat { name: String::from("black-plastic"), color: [0.012, 0.012, 0.018, 1.0], metallic: 0.0, rough: 0.30, emissive: 0.03 });
     // 5 стекло объектива
-    p.push(Mat { name: String::from("lens-glass"), color: [0.02, 0.04, 0.09, 1.0], metallic: 0.7, rough: 0.05, emissive: 0.0 });
+    p.push(Mat { name: String::from("lens-glass"), color: [0.015, 0.018, 0.035, 1.0], metallic: 0.7, rough: 0.05, emissive: 0.0 });
     // 6 вспышка
     p.push(Mat { name: String::from("flash"), color: [0.96, 0.94, 0.86, 1.0], metallic: 0.0, rough: 0.18, emissive: 0.0 });
     // 7 металл колец
-    p.push(Mat { name: String::from("lens-ring"), color: [0.80, 0.81, 0.85, 1.0], metallic: 1.0, rough: 0.12, emissive: 0.0 });
+    p.push(Mat { name: String::from("lens-ring"), color: [0.66, 0.22, 0.23, 1.0], metallic: 1.0, rough: 0.11, emissive: 0.0 });
     // 8..25 обои: 18 полос градиента
     let strips = 18;
     let mut i = 0;
     while i < strips {
         let t = (i as f64) / ((strips - 1) as f64);
-        let r = 0.035 * t + 0.40 * (1.0 - t);
-        let g = 0.09 * t + 0.06 * (1.0 - t);
-        let b = 0.40 * t + 0.36 * (1.0 - t);
-        p.push(Mat { name: format!("wall-{}", i), color: [r, g, b, 1.0], metallic: 0.0, rough: 0.5, emissive: 0.14 });
+        let r = 0.10 + 0.42 * t;
+        let g = 0.020 + 0.085 * t;
+        let b = 0.035 + 0.11 * t;
+        p.push(Mat { name: format!("ribbon-{}", i), color: [r, g, b, 1.0], metallic: 0.0, rough: 0.92, emissive: 0.10 });
         i = i + 1;
     }
     // 26..33 иконки приложений
@@ -265,11 +265,11 @@ fn palette() -> Vec<Mat> {
     let mut k = 0;
     while k < 8 {
         let c = icon_colors[k];
-        p.push(Mat { name: format!("icon-{}", k), color: [c[0], c[1], c[2], 1.0], metallic: 0.0, rough: 0.35, emissive: 0.12 });
+        p.push(Mat { name: format!("icon-{}", k), color: [c[0], c[1], c[2], 1.0], metallic: 0.0, rough: 0.88, emissive: 0.12 });
         k = k + 1;
     }
     // 34 док-бар
-    p.push(Mat { name: String::from("dock"), color: [0.06, 0.07, 0.10, 1.0], metallic: 0.0, rough: 0.6, emissive: 0.06 });
+    p.push(Mat { name: String::from("dock"), color: [0.06, 0.07, 0.10, 1.0], metallic: 0.0, rough: 0.95, emissive: 0.06 });
     p
 }
 
@@ -301,19 +301,35 @@ fn build_phone(m: &mut Mesh) {
     let disp = rrect(dw, dh, dr, seg, 0.0, dz);
     cap(m, &disp, true, 3);
 
-    // 5. обои: 18 полос + иконки (плоскости поверх дисплея)
-    let ww = dw - 1.2 * dr;
-    let wh = dh - 1.2 * dr;
-    let strips = 18;
+    // 5. обои: 8 лент-волн в тон корпусу (как в рекламе iPhone 18 Pro)
+    let ww = dw - 1.0 * dr;
+    let wh = dh - 1.0 * dr;
+    let b0 = m.v([-ww / 2.0, -wh / 2.0, dz + 0.006]);
+    let b1 = m.v([ww / 2.0, -wh / 2.0, dz + 0.006]);
+    let b2 = m.v([ww / 2.0, wh / 2.0, dz + 0.006]);
+    let b3 = m.v([-ww / 2.0, wh / 2.0, dz + 0.006]);
+    m.quad(b0, b1, b2, b3, 8);
+    let ribbons = 10;
+    let segs = 20;
     let mut i = 0;
-    while i < strips {
-        let y0 = -wh / 2.0 + wh * (i as f64) / (strips as f64);
-        let y1 = -wh / 2.0 + wh * ((i + 1) as f64) / (strips as f64);
-        let a = m.v([-ww / 2.0, y0, dz + 0.01]);
-        let b = m.v([ww / 2.0, y0, dz + 0.01]);
-        let c = m.v([ww / 2.0, y1, dz + 0.01]);
-        let dd = m.v([-ww / 2.0, y1, dz + 0.01]);
-        m.quad(a, b, c, dd, 8 + (i as u32));
+    while i < ribbons {
+        let ry0 = -wh / 2.0 + wh * (i as f64) / (ribbons as f64);
+        let ry1 = -wh / 2.0 + wh * ((i + 1) as f64) / (ribbons as f64) - 1.2;
+        let mut k = 0;
+        while k < segs {
+            let t0 = (k as f64) / (segs as f64);
+            let t1 = ((k + 1) as f64) / (segs as f64);
+            let y0 = ry0 + (ry1 - ry0) * t0;
+            let y1 = ry0 + (ry1 - ry0) * t1;
+            let o0 = 4.5 * ((i as f64) * 0.8 + y0 / 26.0).sin();
+            let o1 = 4.5 * ((i as f64) * 0.8 + y1 / 26.0).sin();
+            let a = m.v([-ww / 2.0 + o0, y0, dz + 0.012]);
+            let b = m.v([ww / 2.0 + o0, y0, dz + 0.012]);
+            let c = m.v([ww / 2.0 + o1, y1, dz + 0.012]);
+            let dd = m.v([-ww / 2.0 + o1, y1, dz + 0.012]);
+            m.quad(a, b, c, dd, 9 + (i as u32));
+            k = k + 1;
+        }
         i = i + 1;
     }
 
@@ -356,8 +372,8 @@ fn build_phone(m: &mut Mesh) {
     }
 
     // 7. Dynamic Island
-    let island = rrect_at(0.0, h / 2.0 - 13.5, 26.0, 8.6, 4.3, 28, dz + 0.05);
-    let ic = m.v([0.0, h / 2.0 - 13.5, dz + 0.05]);
+    let island = rrect_at(0.0, h / 2.0 - 12.0, 23.0, 7.4, 3.7, 28, dz + 0.05);
+    let ic = m.v([0.0, h / 2.0 - 12.0, dz + 0.05]);
     let n = island.len();
     let mut p = 0;
     while p < n {
@@ -368,32 +384,33 @@ fn build_phone(m: &mut Mesh) {
         p = p + 1;
     }
 
-    // 8. площадка камер на тыле
-    let px = -(w / 2.0) + 28.0;
-    let py = h / 2.0 - 28.0;
-    let plate = rrect_at(px, py, 44.0, 44.0, 13.0, seg, zb - 0.02);
+    // 8. камера-панель на всю ширину тыла (как у iPhone 18 Pro)
+    let bw = w - 7.0;
+    let bh = 41.0;
+    let bcy = h / 2.0 - 7.0 - bh / 2.0;
+    let plate = rrect_at(0.0, bcy, bw, bh, 17.0, seg, zb - 0.02);
     cap(m, &plate, false, 2);
-    let plate_top = rrect_at(px, py, 44.0, 44.0, 13.0, seg, zb - 1.25);
+    let plate_top = rrect_at(0.0, bcy, bw, bh, 17.0, seg, zb - 1.45);
     loft(m, &plate, &plate_top, 2);
-    let rim_out = rrect_at(px, py, 46.0, 46.0, 14.0, seg, zb - 1.25);
+    let rim_out = rrect_at(0.0, bcy, bw + 1.7, bh + 1.7, 18.0, seg, zb - 1.45);
     annulus(m, &plate_top, &rim_out, false, 7);
-    let plate_top2 = rrect_at(px, py, 44.0, 44.0, 13.0, seg, zb - 1.26);
+    let plate_top2 = rrect_at(0.0, bcy, bw, bh, 17.0, seg, zb - 1.46);
     cap(m, &plate_top2, false, 2);
 
-    // 9-10. камера, вспышка, LiDAR, MagSafe: строим в +Z и зеркалим на тыл
+    // 9-10. объективы, вспышка, LiDAR, микрофон — строим в +Z и зеркалим на тыл
     let v0 = m.pos.len();
     let f0 = m.faces.len();
-    let zl = d / 2.0 + 1.25; // 5.375
-    lens(m, px, py + 11.0, zl, 9.6, 7.2, 1.35, 72, 7, 5);
-    lens(m, px - 11.0, py - 7.5, zl, 9.6, 7.2, 1.35, 72, 7, 5);
-    lens(m, px + 11.0, py - 7.5, zl, 9.6, 7.2, 1.35, 72, 7, 5);
-    cyl(m, px + 12.5, py + 12.0, zl - 0.2, zl + 0.35, 2.0, 32, 6);
-    cyl(m, px - 12.5, py + 12.0, zl - 0.2, zl + 0.25, 1.6, 32, 4);
-    cyl(m, px, py - 18.5, zl - 0.2, zl + 0.15, 1.25, 24, 4);
-    // MagSafe-кольцо на тыле
-    let ring_in = circle_pts(0.0, 0.0, 27.0, 96, d / 2.0 + 0.035);
-    let ring_out = circle_pts(0.0, 0.0, 28.4, 96, d / 2.0 + 0.035);
-    annulus(m, &ring_in, &ring_out, true, 7);
+    let zl = d / 2.0 + 1.45;
+    lens(m, 20.5, bcy + 8.5, zl, 10.4, 6.8, 2.5, 72, 7, 5);
+    lens(m, 20.5, bcy - 11.5, zl, 10.4, 6.8, 2.5, 72, 7, 5);
+    lens(m, -1.5, bcy - 2.0, zl, 10.4, 6.8, 2.5, 72, 7, 5);
+    cyl(m, -24.5, bcy + 10.0, zl - 0.3, zl + 0.25, 3.4, 40, 6);
+    cyl(m, -24.5, bcy - 5.5, zl - 0.3, zl + 0.12, 2.4, 32, 4);
+    cyl(m, -24.5, bcy - 14.0, zl - 0.3, zl + 0.08, 1.0, 20, 4);
+    // MagSafe-кольцо на тыле (под камерой)
+    let ring_in = circle_pts(0.0, -12.0, 26.9, 96, d / 2.0 + 0.035);
+    let ring_out = circle_pts(0.0, -12.0, 27.7, 96, d / 2.0 + 0.035);
+    annulus(m, &ring_in, &ring_out, true, 0);
     mirror_z(m, v0, f0);
 
     // 11. кнопки на торцах

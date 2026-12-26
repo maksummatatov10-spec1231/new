@@ -47,10 +47,10 @@ fn circle(cx: usize, cy: usize, r: usize, fill: &str, stroke: &str, sw: usize) -
 fn art_front(x0: usize, y0: usize) -> String {
     let mut s = String::new();
     s.push_str(&format!("<g transform=\"translate({},{}) scale(0.86)\">", x0, y0));
-    s.push_str(&rbox(0, 0, 300, 600, 48, "#8e97a8", "#c9d1de", 2));
-    s.push_str(&rbox(8, 8, 284, 584, 42, "#10131c", "#000000", 1));
+    s.push_str(&rbox(0, 0, 300, 600, 48, "#a8455a", "#d9738a", 2));
+    s.push_str(&rbox(8, 8, 284, 584, 42, "#100409", "#000000", 1));
     s.push_str("<defs><linearGradient id=\"wg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">");
-    s.push_str("<stop offset=\"0\" stop-color=\"#123a86\"/><stop offset=\"0.55\" stop-color=\"#5a2a8c\"/><stop offset=\"1\" stop-color=\"#b0308a\"/></linearGradient></defs>");
+    s.push_str("<stop offset=\"0\" stop-color=\"#4a0f1c\"/><stop offset=\"0.5\" stop-color=\"#8c2233\"/><stop offset=\"1\" stop-color=\"#3f0c18\"/></linearGradient></defs>");
     s.push_str(&rbox(22, 22, 256, 556, 34, "url(#wg)", "none", 0));
     s.push_str(&rbox(116, 40, 68, 20, 10, "#05060a", "none", 0));
     let colors = ["#ff9f45", "#5ad1a0", "#4fb6ff", "#e46a8a", "#c9a24a", "#7f6bff"];
@@ -75,25 +75,25 @@ fn art_front(x0: usize, y0: usize) -> String {
 fn art_back(x0: usize, y0: usize) -> String {
     let mut s = String::new();
     s.push_str(&format!("<g transform=\"translate({},{}) scale(0.86)\">", x0, y0));
-    s.push_str(&rbox(0, 0, 300, 600, 48, "#8e97a8", "#c9d1de", 2));
-    s.push_str(&rbox(8, 8, 284, 584, 42, "#232a3c", "none", 0));
-    // площадка камеры
-    s.push_str(&rbox(30, 24, 150, 150, 40, "#2c3446", "#9aa4b6", 1));
-    // три объектива + кольца
-    s.push_str(&circle(80, 74, 30, "#14171f", "#d7dce6", 4));
-    s.push_str(&circle(80, 74, 16, "#0a0b10", "#7f8b9e", 2));
-    s.push_str(&circle(52, 122, 30, "#14171f", "#d7dce6", 4));
-    s.push_str(&circle(52, 122, 16, "#0a0b10", "#7f8b9e", 2));
-    s.push_str(&circle(108, 122, 30, "#14171f", "#d7dce6", 4));
-    s.push_str(&circle(108, 122, 16, "#0a0b10", "#7f8b9e", 2));
-    s.push_str(&circle(140, 52, 9, "#f0e6c8", "#8d8468", 1));
+    s.push_str(&rbox(0, 0, 300, 600, 48, "#a8455a", "#d9738a", 2));
+    s.push_str(&rbox(8, 8, 284, 584, 42, "#5c1524", "none", 0));
+    // камера-панель во всю ширину (как у iPhone 18 Pro)
+    s.push_str(&rbox(20, 22, 260, 132, 48, "#6b1a2b", "#c76b7d", 2));
+    s.push_str(&circle(84, 62, 40, "#2a0810", "#c2607a", 5));
+    s.push_str(&circle(84, 116, 40, "#2a0810", "#c2607a", 5));
+    s.push_str(&circle(168, 90, 40, "#2a0810", "#c2607a", 5));
+    s.push_str(&circle(84, 62, 20, "#12040a", "#7d3448", 2));
+    s.push_str(&circle(84, 116, 20, "#12040a", "#7d3448", 2));
+    s.push_str(&circle(168, 90, 20, "#12040a", "#7d3448", 2));
+    s.push_str(&circle(240, 56, 11, "#f6efd8", "#8d8468", 1));
+    s.push_str(&circle(240, 96, 8, "#1a0a10", "#7d3448", 1));
     // MagSafe
-    s.push_str(&circle(150, 360, 96, "none", "#7d8798", 3));
-    s.push_str(&text(96, 366, 18, "#9aa4b6", "600", "MagSafe"));
+    s.push_str(&circle(150, 372, 96, "none", "#b05566", 3));
+    s.push_str(&text(96, 378, 17, "#c9768a", "600", "MagSafe"));
     // кнопки
-    s.push_str(&rbox(0, 150, 8, 52, 3, "#b9c2d0", "none", 0));
-    s.push_str(&rbox(0, 214, 8, 34, 3, "#b9c2d0", "none", 0));
-    s.push_str(&rbox(298, 168, 6, 70, 3, "#b9c2d0", "none", 0));
+    s.push_str(&rbox(0, 150, 8, 52, 3, "#d18a9c", "none", 0));
+    s.push_str(&rbox(0, 214, 8, 34, 3, "#d18a9c", "none", 0));
+    s.push_str(&rbox(294, 168, 8, 70, 3, "#d18a9c", "none", 0));
     s.push_str("</g>");
     s
 }
@@ -136,11 +136,12 @@ fn main() {
     let mut d = Deck { slides: Vec::new() };
 
     d.slides.push(slide(
-        "iPhone 18 Pro Max, собранный кодом",
+        "iPhone 18 Pro Max из кода",
         &[
-            ">27 366 вершин · 13 656 треугольников · 35 PBR-материалов",
+            ">27 802 вершины · 13 874 треугольника · 35 PBR-материалов",
             ">габариты 77.6 × 163.4 × 8.25 мм, скругление корпуса r = 11.5",
-            ">один файл: iphone18.glb, 834 КБ, glTF 2.0",
+            ">один файл: iphone18.glb, 846 КБ, glTF 2.0",
+            ">цвет: burgundy — как в анонсе Apple от 9 сентября 2026",
             "",
             "#Всё построено на Rattle",
             ">ни одного внешнего 3D-редактора и ни одной библиотеки",
@@ -155,14 +156,13 @@ fn main() {
         "Что внутри модели",
         &[
             "#Корпус и стёкла",
-            ">лофт скруглённых контуров с фаской 0.75 мм, заднее стекло, стекло экрана",
-            "#Камера",
-            ">площадка 44 × 44 с металлическим ободком, 3 объектива (72 сегмента)",
-            ">кольцо + линза + стекло, вспышка и LiDAR",
+            ">лофт контуров с фаской 0.75 мм, стекло, бордовый полированный титан",
+            "#Камера-панель во всю ширину",
+            ">как у iPhone 18 Pro: 3 объектива по 72 сегмента, вспышка, LiDAR, микрофон",
             "#Дисплей",
-            ">Dynamic Island, градиентные обои из 18 полос, 12 иконок, док-бар",
+            ">уменьшенный Dynamic Island, обои-ленты, 12 иконок, док-бар",
             "#Мелочи",
-            ">5 кнопок на торцах, USB-C 9.4 × 3.2 мм, 14 отверстий динамиков, MagSafe",
+            ">5 кнопок, USB-C 9.4 × 3.2 мм, 14 отверстий динамиков, MagSafe",
         ],
         &art_back(980, 70),
         2,

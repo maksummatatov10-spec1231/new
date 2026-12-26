@@ -12,7 +12,7 @@
 | **Компилятор `rattle`** | **установлен** (неофициальная предсборка 111 МБ, upstream `3237c14`), собирает программы за 12–21 мс | `third_party/rattle/rattle/bin/rattle` |
 | Примеры проектов | hello, std-фичи (Vec/итераторы/строки/match), 3D-рендер в PNG | [`examples/rattle-demo`](../../examples/rattle-demo), [`examples/rattle-ray`](../../examples/rattle-ray) |
 | **3D-модель** | тор → `torus.obj` + `torus.stl`, watertight, + превью | [`examples/rattle-3d`](../../examples/rattle-3d) |
-| **3D-модель (сложная)** | iPhone 18 Pro Max → `iphone18.glb`: 27 366 вершин / 13 656 треугольников / 35 PBR-материалов, свой райтер GLB, 4 контрольных рендера | [`examples/rattle-iphone`](../../examples/rattle-iphone) |
+| **3D-модель (сложная)** | iPhone 18 Pro Max (burgundy) → `iphone18.glb`: 28 122 вершины / 14 034 треугольника / 35 PBR-материалов, камера-панель во всю ширину, свой райтер GLB, 4 контрольных рендера | [`examples/rattle-iphone`](../../examples/rattle-iphone) |
 | **Презентация** | 6 слайдов 1280×720: SVG, HTML, PDF | [`examples/rattle-slides`](../../examples/rattle-slides) |
 | **Презентация (2-я)** | 4 слайда про модель: SVG + `deck.html`, PNG/PDF через CI | [`examples/rattle-iphone`](../../examples/rattle-iphone) |
 | **`.blend`** | не поддерживается: формат Blender не пишет ни один крейт; рабочий обмен — GLB / OBJ / STL | — |
